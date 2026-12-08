@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function handle(request: Request) {
-  if (process.env.CENTEX_LOCAL_PREVIEW !== "1") return json({ error: "From the project folder, run node scripts/run-local.mjs dev and reload this page." }, 503);
+  if (process.env.CENTEX_LOCAL_PREVIEW !== "1") return json({ error: "Open the database using Open Centex Database.cmd in the project folder." }, 503);
   const url = new URL(request.url);
   const host = request.headers.get("host") || url.host;
   // The local launcher binds to loopback. Reject alternate hosts and requests from other browser origins.

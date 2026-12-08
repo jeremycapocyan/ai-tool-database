@@ -13,6 +13,8 @@ pnpm dev
 
 Open [the local workspace](http://127.0.0.1:3000) to go directly to Clients. The `dev` and `start` scripts bind to this computer, and the database and uploaded files persist in the ignored `.centex-client-db-dev/` directory. Anyone with access to the local app can open those records. For shared staff access, the hosted workspace uses AuthKit, D1, and R2. To run an optimized local build, use `pnpm build` followed by `pnpm start`.
 
+On Windows, double-click **Open Centex Database.cmd** after installing the project dependencies. It opens the browser when the database is ready.
+
 ```powershell
 pnpm typecheck
 pnpm test
