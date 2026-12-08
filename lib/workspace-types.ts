@@ -9,7 +9,7 @@ export type SavedQuote = Quote & { fileId: string | null };
 export type Activity = { id: string; actor: string; description: string; createdAt: string };
 export type ClientDetail = { client: Client; policies: Policy[]; activity: Activity[] };
 export type PolicyDetail = { policy: Policy; files: ClientFile[]; quotes: SavedQuote[] };
-export type WorkspaceSession = { email: string; demo: boolean };
+export type WorkspaceSession = { email: string; local: boolean };
 
 export const maxFileSize = 10 * 1024 * 1024;
 export const maxDocumentText = 150000;

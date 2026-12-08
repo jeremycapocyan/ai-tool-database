@@ -50,7 +50,7 @@ export async function workspaceApi(request: Request, env: WorkspaceEnv, authOver
     const auth = authOverride || workosAuth(env.DB, env);
     if (resource === "auth" && path.length === 3) return await auth.handle(request, clientId);
     const staff = await auth.requireStaff(request);
-    if (resource === "session" && path.length === 2 && method === "GET") return json({ email: staff.email, demo: !!auth.demo });
+    if (resource === "session" && path.length === 2 && method === "GET") return json({ email: staff.email, local: auth.local === true });
     const store = new ClientStore(env.DB, env.CLIENT_FILES, staff);
     if (resource === "clients") {
       if (path.length === 2 && method === "GET") {
@@ -91,7 +91,7 @@ export async function workspaceApi(request: Request, env: WorkspaceEnv, authOver
     }
     throw new WorkspaceError(404, "Endpoint not found.");
   } catch (error) {
-    if (error instanceof WorkspaceError) return json({ error: error.message, ...(resource === "session" && authOverride?.demo ? { demo: true } : {}) }, error.status);
+    if (error instanceof WorkspaceError) return json({ error: error.message }, error.status);
     return json({ error: "The workspace could not complete this request. Try again shortly." }, 503);
   }
 }

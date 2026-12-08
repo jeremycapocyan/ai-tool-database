@@ -95,7 +95,7 @@ test("the standalone database has no chat routes or conversation payloads", asyn
     const client = await created.json();
     const endpoint = `/api/clients/${client.id}`;
     const session = await (await call("/api/session")).json();
-    assert.deepEqual(session, { email: staff1, demo: false });
+    assert.deepEqual(session, { email: staff1, local: false });
     assert.deepEqual(Object.keys(await (await call(endpoint)).json()).sort(), ["activity", "client", "policies"]);
     assert.equal((await call("/api/chat", "POST", { message: "Insurance" })).status, 404);
     assert.equal((await call(`${endpoint}/conversations`, "POST", { policyId: null })).status, 404);

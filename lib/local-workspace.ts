@@ -3,7 +3,7 @@ import { readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { StaffAuth } from "./staff-auth";
-import { json, privateHeaders, WorkspaceError, type Database, type FileBucket, type SqlValue, type Statement, type WorkspaceEnv } from "./workspace-platform";
+import { WorkspaceError, type Database, type FileBucket, type SqlValue, type Statement, type WorkspaceEnv } from "./workspace-platform";
 
 class LocalStatement implements Statement {
   constructor(private db: DatabaseSync, private query: string, private values: SqlValue[] = []) {}
@@ -47,21 +47,10 @@ export function workspaceSchema(database: DatabaseSync) {
   }
 }
 
-const demoAuth: StaffAuth = {
-  demo: true,
-  async requireStaff(request) {
-    const actor = /(?:^|;\s*)centex_demo_staff=([12])(?:;|$)/.exec(request.headers.get("Cookie") || "")?.[1];
-    if (!actor) throw new WorkspaceError(401, "Choose a demo staff account.");
-    return { id: `demo-${actor}`, email: `staff${actor}@centex.example` };
-  },
-  async handle(request, action) {
-    if (action === "login" && request.method === "GET") {
-      const actor = new URL(request.url).searchParams.get("staff") === "2" ? "2" : "1";
-      return new Response(null, { status: 303, headers: { ...privateHeaders, Location: "/", "Set-Cookie": `centex_demo_staff=${actor}; HttpOnly; SameSite=Lax; Path=/` } });
-    }
-    if (action === "logout" && request.method === "POST") return json({ ok: true }, 200, { "Set-Cookie": "centex_demo_staff=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/" });
-    throw new WorkspaceError(404, "Unknown demo sign-in action.");
-  },
+const localAuth: StaffAuth = {
+  local: true,
+  async requireStaff() { return { id: "local", email: "Local workspace" }; },
+  async handle() { throw new WorkspaceError(404, "There is no sign-in route for the local workspace."); },
 };
 
 let instance: { env: WorkspaceEnv; auth: StaffAuth } | undefined;
@@ -84,6 +73,6 @@ export function localWorkspace() {
     },
     async delete(key) { await unlink(target(key)); },
   };
-  instance = { env: { DB: sqliteWorkspace(db), CLIENT_FILES: bucket }, auth: demoAuth };
+  instance = { env: { DB: sqliteWorkspace(db), CLIENT_FILES: bucket }, auth: localAuth };
   return instance;
 }

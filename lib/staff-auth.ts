@@ -6,7 +6,7 @@ const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const membershipPattern = /^om_[A-Za-z0-9]+$/;
 type Membership = { id: string; status: string; user_id: string; organization_id: string };
 type Session = { token_hash: string; user_id: string; membership_id: string; staff_email: string; expires_at: number };
-export type StaffAuth = { requireStaff(request: Request): Promise<Staff>; handle(request: Request, action: string): Promise<Response>; demo?: boolean };
+export type StaffAuth = { requireStaff(request: Request): Promise<Staff>; handle(request: Request, action: string): Promise<Response>; local?: boolean };
 
 function base64url(bytes: Uint8Array) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");

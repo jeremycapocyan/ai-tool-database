@@ -15,7 +15,6 @@ export default function Home() {
   const [session, setSession] = useState<WorkspaceSession | null>(null);
   const [checking, setChecking] = useState(true);
   const [signInError, setSignInError] = useState("");
-  const [demo, setDemo] = useState(false);
   const [signInAvailable, setSignInAvailable] = useState(false);
   const [loginHref, setLoginHref] = useState("/api/auth/login");
   useEffect(() => {
@@ -29,7 +28,6 @@ export default function Home() {
         const result = await response.json();
         setSignInAvailable(response.ok || response.status === 401 || response.status === 403);
         if (response.ok) { setSession(result as WorkspaceSession); return; }
-        setDemo(result.demo === true);
         if (params.get("sign-in") === "denied") setSignInError("This account does not have active Centex staff access.");
         else if (params.get("sign-in") === "failed") setSignInError("Sign-in could not be completed. Please try again.");
         else if (response.status !== 401) setSignInError(result.error || "Staff sign-in is unavailable.");
@@ -39,8 +37,23 @@ export default function Home() {
     void check();
     return () => controller.abort();
   }, []);
-  if (checking || !session) return <main className="staff-login-page"><section className="panel staff-login"><div className="staff-login-brand"><Image src="/centex-logo.png" alt="Centex Insurance Solutions" width={166} height={106} priority /></div><div className="staff-login-body"><span className="client-record-icon"><LockKeyhole size={22} /></span><h1>{demo ? "Centex Client Database" : "Centex staff sign-in"}</h1>{!demo && <p>Sign in with your invited Centex account to manage client profiles, policies, quotes, and documents.</p>}{checking ? <p role="status">Checking staff access…</p> : <>{signInError && <p className="client-error" role="alert">{signInError}</p>}{signInAvailable && (demo ? <div className="demo-login"><p>Local demo · use fictional data only.</p><a className="button primary" href="/api/auth/login?staff=1">Sign in as Demo Staff 1</a><a className="button secondary" href="/api/auth/login?staff=2">Sign in as Demo Staff 2</a></div> : <a className="button primary full" href={loginHref}>Sign in with Centex</a>)}</>}</div></section></main>;
-  return <Workspace session={session} signOut={() => { setSession(null); setDemo(session.demo); }} />;
+  if (checking || !session) return <main className="staff-login-page">
+    <section className="panel staff-login">
+      <div className="staff-login-brand"><Image src="/centex-logo.png" alt="Centex Insurance Solutions" width={166} height={106} priority /></div>
+      <div className="staff-login-body">
+        {signInAvailable && <span className="client-record-icon"><LockKeyhole size={22} /></span>}
+        <h1>{signInAvailable ? "Centex staff sign-in" : "Centex Client Database"}</h1>
+        {checking ? <p role="status">Opening the database…</p> : <>
+          {signInError && <p className="client-error" role="alert">{signInError}</p>}
+          {signInAvailable ? <>
+            <p>Sign in with your invited Centex account to manage client profiles, policies, quotes, and documents.</p>
+            <a className="button primary full" href={loginHref}>Sign in with Centex</a>
+          </> : <button className="button secondary full" onClick={() => window.location.reload()}>Retry</button>}
+        </>}
+      </div>
+    </section>
+  </main>;
+  return <Workspace session={session} signOut={() => { setSession(null); setSignInError(""); }} />;
 }
 
 function Workspace({ session, signOut }: { session: WorkspaceSession; signOut: () => void }) {
@@ -83,9 +96,9 @@ function Workspace({ session, signOut }: { session: WorkspaceSession; signOut: (
       <button className="brand" onClick={() => navigate("clients")}><Image className="centex-logo" src="/centex-logo.png" alt="Centex Insurance Solutions" width={166} height={106} priority /><span className="brand-product">Client Database</span></button>
       <div className="workspace-label">CENTEX WORKSPACE</div>
       <nav aria-label="Main navigation">{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${view === id ? "active" : ""}`} aria-current={view === id ? "page" : undefined} onClick={() => navigate(id)}><Icon size={19} /><span>{label}</span></button>)}</nav>
-      <div className="sidebar-bottom"><div className="workspace-user"><span className="avatar"><ShieldCheck size={17} /></span><span className="staff-email"><b>Centex staff</b><small>{session.email}</small></span></div><button className="help-link" onClick={() => void logout()}><LogOut size={17} />Sign out</button></div>
+      {!session.local && <div className="sidebar-bottom"><div className="workspace-user"><span className="avatar"><ShieldCheck size={17} /></span><span className="staff-email"><b>Centex staff</b><small>{session.email}</small></span></div><button className="help-link" onClick={() => void logout()}><LogOut size={17} />Sign out</button></div>}
     </aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="mobile-toggle icon-button" aria-label="Open navigation" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}><Menu size={21} /></button><button className="mobile-brand" aria-label="Clients" onClick={() => navigate("clients")}><Image src="/centex-logo.png" alt="" width={83} height={53} /></button><span>Workspace</span><ChevronRight size={14} /><b>{navigation.find(item => item.id === view)?.label}</b></div><div className="topbar-right"><span className="client-chip">{session.demo ? "Demo workspace" : "Staff workspace"}</span></div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="mobile-toggle icon-button" aria-label="Open navigation" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}><Menu size={21} /></button><button className="mobile-brand" aria-label="Clients" onClick={() => navigate("clients")}><Image src="/centex-logo.png" alt="" width={83} height={53} /></button><span>Workspace</span><ChevronRight size={14} /><b>{navigation.find(item => item.id === view)?.label}</b></div><div className="topbar-right"><span className="client-chip">{session.local ? "Local database" : "Staff workspace"}</span></div></header>
       <main>
         {error && <div className="client-error" role="alert">{error}{clientId && !detail && <button className="text-button" onClick={() => void loadClient(clientId)}>Retry</button>}</div>}
         {loading && view !== "carriers" && <p className="client-empty" role="status">Opening client profile…</p>}

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 const [mode, ...args] = process.argv.slice(2);
 if (mode !== "dev" && mode !== "start") throw new Error("Choose dev or start.");
 if (args.some(arg => arg.startsWith("--hostname") || arg.startsWith("-H"))) {
-  throw new Error("The local demo listens only on 127.0.0.1.");
+  throw new Error("The local database listens only on 127.0.0.1.");
 }
 
 const require = createRequire(import.meta.url);
