@@ -1,0 +1,30 @@
+{
+  "name": "centex-coverage-copilot",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/prepare.mjs",
+    "dev": "next dev --hostname 127.0.0.1",
+    "build": "node scripts/prepare.mjs && next build",
+    "build:site": "node scripts/build-site.mjs",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lucide-react": "^0.468.0",
+    "pdfjs-dist": "^5.4.624",
+    "mammoth": "^1.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.9.0",
+    "tsx": "^4.20.0",
+    "esbuild": "^0.27.0"
+  }
+}
