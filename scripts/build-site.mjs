@@ -3,6 +3,17 @@ import { cpSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from "nod
 import path from "node:path";
 import { build } from "esbuild";
 
+if (process.argv.includes("--offline")) {
+  const output = "outputs/offline/dist";
+  mkdirSync(`${output}/.openai`, { recursive: true });
+  const manifest = JSON.parse(readFileSync(".openai/hosting.json", "utf8"));
+  writeFileSync(`${output}/.openai/hosting.json`, JSON.stringify({ project_id: manifest.project_id }));
+  await build({ entryPoints: ["worker/offline.ts"], bundle: true, format: "esm", target: "es2022", outfile: `${output}/server/index.js` });
+  const tar = process.platform === "win32" ? "tar.exe" : "tar";
+  execFileSync(tar, ["-C", "outputs/offline", "-czf", "outputs/centex-offline.tar.gz", "dist"], { stdio: "inherit" });
+  process.exit(0);
+}
+
 execFileSync(process.execPath, ["scripts/prepare.mjs"], { stdio: "inherit" });
 execFileSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], { stdio: "inherit", env: { ...process.env, SITES_EXPORT: "1" } });
 const assets = {};
