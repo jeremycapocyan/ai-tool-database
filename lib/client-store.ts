@@ -1,5 +1,5 @@
 import { annualCost, classifyDocument, emptyProfile, extractFields, type Profile } from "./insurance";
-import { fileExtensions, maxDocumentText, maxFileSize, policyProducts, type Activity, type Client, type ClientInput, type Conversation, type Policy, type PolicyInput, type SavedQuote, type Turn } from "./workspace-types";
+import { fileExtensions, maxDocumentText, maxFileSize, policyProducts, type Activity, type Client, type ClientInput, type Policy, type PolicyInput, type SavedQuote } from "./workspace-types";
 import { rows, statement, timestamp, uuid, WorkspaceError, type Database, type FileBucket, type Staff } from "./workspace-platform";
 
 type Values = Record<string, unknown>;
@@ -7,8 +7,6 @@ type PolicyRow = Omit<Policy, "profile"> & { profile: string };
 type QuoteRow = { id: string; fileId: string | null; figures: string };
 const clientColumns = "id, name, contact, email, phone, notes, archived_at AS archivedAt";
 const policyColumns = "id, title, profile, effective_date AS effectiveDate, expiration_date AS expirationDate";
-const conversationColumns = "id, policy_id AS policyId, title, updated_at AS updatedAt, revision";
-const turnColumns = "id, question, answer, mode, sensitive_context AS sensitiveContext, actor, created_at AS createdAt";
 const fileColumns = "id, name, kind, size, pages, extracted_text AS text, created_at AS createdAt";
 const quoteColumns = "id, file_id AS fileId, figures";
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -113,12 +111,11 @@ export class ClientStore {
   }
   async detail(clientId: string) {
     const client = await this.client(clientId);
-    const [policies, conversations, activity] = await Promise.all([
+    const [policies, activity] = await Promise.all([
       rows<PolicyRow>(this.db, `SELECT ${policyColumns} FROM policies WHERE client_id=? ORDER BY effective_date DESC, created_at DESC`, clientId),
-      rows<Conversation>(this.db, `SELECT ${conversationColumns} FROM conversations WHERE client_id=? ORDER BY updated_at DESC, id`, clientId),
       rows<Activity>(this.db, "SELECT id, actor, description, created_at AS createdAt FROM client_activity WHERE client_id=? ORDER BY created_at DESC, id DESC LIMIT 200", clientId),
     ]);
-    return { client, policies: policies.map(row => policyFrom(row, client)), conversations, activity };
+    return { client, policies: policies.map(row => policyFrom(row, client)), activity };
   }
   async policy(client: Client, policyId: string) {
     const row = await statement(this.db, `SELECT ${policyColumns} FROM policies WHERE client_id=? AND id=?`, client.id, policyId).first<PolicyRow>();
@@ -201,41 +198,5 @@ export class ClientStore {
       : statement(this.db, "INSERT INTO client_quotes VALUES (?,?,?,?,?,?)", quoteId, clientId, policyId, fileId, JSON.stringify(figures), now);
     await this.db.batch([write, this.event(clientId, `${id ? "Updated" : "Added"} ${figures.carrier} quote for ${policy.title}`, now)]);
     return { id: quoteId, ...input };
-  }
-  async conversation(clientId: string, id: string) {
-    const row = await statement(this.db, `SELECT ${conversationColumns} FROM conversations WHERE client_id=? AND id=?`, clientId, id).first<Conversation>();
-    if (!row) missing();
-    return row;
-  }
-  async newConversation(clientId: string, policyId: string | null) {
-    const client = await this.client(clientId, true);
-    if (policyId !== null) await this.policy(client, policyId);
-    const id = uuid(), now = timestamp();
-    await this.db.batch([
-      statement(this.db, "INSERT INTO conversations (id, client_id, policy_id, title, created_at, updated_at) VALUES (?,?,?,?,?,?)", id, clientId, policyId, "New conversation", now, now),
-      this.event(clientId, "Started a conversation", now),
-    ]);
-    return this.conversation(clientId, id);
-  }
-  async turns(clientId: string, conversationId: string, limit: number, before = 2147483647) {
-    const result = await rows<Turn & { revision: number }>(this.db, `SELECT ${turnColumns}, revision FROM conversation_turns WHERE client_id=? AND conversation_id=? AND revision < ? ORDER BY revision DESC LIMIT ?`, clientId, conversationId, before, limit);
-    return result.reverse().map(turn => ({ ...turn, sensitiveContext: Boolean(turn.sensitiveContext) }));
-  }
-  async saveTurn(clientId: string, conversation: Conversation, id: string, question: string, answer: string, mode: string, sensitiveContext: boolean) {
-    await this.client(clientId, true);
-    const now = timestamp();
-    await this.db.batch([
-      statement(this.db, `INSERT INTO conversation_turns SELECT ?, c.client_id, c.id, c.revision+1, ?, ?, ?, ?, ?, ?
-        FROM conversations c JOIN clients ON clients.id=c.client_id WHERE c.client_id=? AND c.id=? AND c.revision=? AND clients.archived_at IS NULL ON CONFLICT(id) DO NOTHING`, id, question, answer, mode, sensitiveContext ? 1 : 0, this.staff.email, now, clientId, conversation.id, conversation.revision),
-      statement(this.db, `UPDATE conversations SET title=CASE WHEN revision=0 THEN ? ELSE title END, updated_at=?, revision=revision+1
-        WHERE client_id=? AND id=? AND revision=? AND EXISTS (SELECT 1 FROM conversation_turns WHERE id=? AND client_id=? AND conversation_id=? AND revision=conversations.revision+1)`, question.replace(/\s+/g, " ").slice(0, 90), now, clientId, conversation.id, conversation.revision, id, clientId, conversation.id),
-    ]);
-    const result = await this.turn(clientId, conversation.id, id);
-    if (!result) throw new WorkspaceError(409, "Another staff member changed this conversation. Refresh the conversation and resend your question.");
-    return result;
-  }
-  async turn(clientId: string, conversationId: string, id: string) {
-    const row = await statement(this.db, `SELECT ${turnColumns}, revision FROM conversation_turns WHERE client_id=? AND conversation_id=? AND id=?`, clientId, conversationId, id).first<Turn & { revision: number }>();
-    return row ? { ...row, sensitiveContext: Boolean(row.sensitiveContext) } : null;
   }
 }

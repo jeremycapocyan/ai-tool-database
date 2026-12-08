@@ -23,19 +23,6 @@ CREATE TABLE client_quotes (
   FOREIGN KEY (client_id, policy_id, file_id) REFERENCES client_files(client_id, policy_id, id)
 );
 --> statement-breakpoint
-CREATE TABLE conversations (
-  id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), policy_id TEXT,
-  title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0,
-  FOREIGN KEY (client_id, policy_id) REFERENCES policies(client_id, id), UNIQUE(client_id, id)
-);
---> statement-breakpoint
-CREATE TABLE conversation_turns (
-  id TEXT PRIMARY KEY, client_id TEXT NOT NULL, conversation_id TEXT NOT NULL, revision INTEGER NOT NULL,
-  question TEXT NOT NULL, answer TEXT NOT NULL, mode TEXT NOT NULL,
-  sensitive_context INTEGER NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL,
-  FOREIGN KEY (client_id, conversation_id) REFERENCES conversations(client_id, id), UNIQUE(conversation_id, revision)
-);
---> statement-breakpoint
 CREATE TABLE client_activity (
   id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id),
   actor TEXT NOT NULL, description TEXT NOT NULL, created_at TEXT NOT NULL
@@ -47,8 +34,6 @@ CREATE TABLE staff_sessions (
 );
 --> statement-breakpoint
 CREATE INDEX clients_name ON clients(name COLLATE NOCASE);
---> statement-breakpoint
-CREATE INDEX conversations_client ON conversations(client_id, updated_at DESC);
 --> statement-breakpoint
 CREATE INDEX client_activity_client ON client_activity(client_id, created_at DESC);
 --> statement-breakpoint

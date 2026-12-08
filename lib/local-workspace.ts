@@ -67,7 +67,7 @@ const demoAuth: StaffAuth = {
 let instance: { env: WorkspaceEnv; auth: StaffAuth } | undefined;
 export function localWorkspace() {
   if (instance) return instance;
-  const root = path.join(process.cwd(), ".client-workspace-dev");
+  const root = path.join(process.cwd(), ".centex-client-db-dev");
   const objects = path.join(root, "objects");
   mkdirSync(objects, { recursive: true });
   const db = new DatabaseSync(path.join(root, "workspace.sqlite"));

@@ -1,15 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Download, FileText, Plus, Scale, Sparkles, UploadCloud } from "lucide-react";
+import { ClipboardList, Download, FileText, Plus, Scale, UploadCloud } from "lucide-react";
 import { readDocument } from "@/lib/documents";
 import { annualCost, matchCarriers, savings, type Doc } from "@/lib/insurance";
 import { assessQuoteCoverage } from "@/lib/policy-review";
 import { maxFileSize, type Client, type ClientFile, type Policy, type PolicyDetail, type SavedQuote } from "@/lib/workspace-types";
 import { api, currency, Dialog, errorText, PolicyForm, prettyDate, QuoteForm } from "./client-forms";
-import type { OpenChat } from "./client-directory";
-
-export function PolicyWorkspace({ client, policy, refreshClient, goBack, openChat }: { client: Client; policy: Policy; refreshClient: () => Promise<void>; goBack: () => void; openChat: OpenChat }) {
+export function PolicyWorkspace({ client, policy, refreshClient, goBack }: { client: Client; policy: Policy; refreshClient: () => Promise<void>; goBack: () => void }) {
   const endpoint = `/api/clients/${client.id}/policies/${policy.id}`;
   const [detail, setDetail] = useState<PolicyDetail | null>(null);
   const [error, setError] = useState("");
@@ -65,7 +63,7 @@ export function PolicyWorkspace({ client, policy, refreshClient, goBack, openCha
   const difference = cost && lowest ? savings(cost, lowest) : null;
   const markets = matchCarriers(current.profile).filter(carrier => carrier.kind !== "Residual market");
   return <section className="policy-workspace">
-    <div className="policy-heading"><div><button className="text-button" onClick={goBack}>All policies & renewals</button><h2>{current.title}</h2><p>{current.profile.product} · {current.profile.state} · {current.profile.months} months{current.effectiveDate && ` · ${prettyDate(`${current.effectiveDate}T12:00:00`)}`}{current.expirationDate && ` to ${prettyDate(`${current.expirationDate}T12:00:00`)}`}</p></div>{!client.archivedAt && <div className="client-header-actions"><button className="button secondary" onClick={() => setEditPolicy(true)}>Edit policy</button><button className="button primary" onClick={() => openChat(current.id)}><Sparkles size={16} />Ask AI about this policy</button></div>}</div>
+    <div className="policy-heading"><div><button className="text-button" onClick={goBack}>All policies & renewals</button><h2>{current.title}</h2><p>{current.profile.product} · {current.profile.state} · {current.profile.months} months{current.effectiveDate && ` · ${prettyDate(`${current.effectiveDate}T12:00:00`)}`}{current.expirationDate && ` to ${prettyDate(`${current.expirationDate}T12:00:00`)}`}</p></div>{!client.archivedAt && <button className="button secondary" onClick={() => setEditPolicy(true)}>Edit policy</button>}</div>
     {error && <p className="client-error" role="alert">{error}{!detail && <button className="text-button" onClick={() => setRetry(v => v + 1)}>Retry</button>}</p>}
     {notice && <p className="client-notice" role="status">{notice}</p>}
     <div className="policy-stats"><div className="panel"><span>Annualized current cost</span><strong>{cost ? currency(cost) : "—"}</strong><small>Term premium and fees normalized to 12 months</small></div><div className="panel"><span>Potential annual savings</span><strong>{difference && difference.amount > 0 ? currency(difference.amount) : "—"}</strong><small>{difference ? (difference.amount > 0 ? `${difference.percent.toFixed(1)}% below current cost` : "No comparable quote beats the current cost") : "Available after staff confirm comparable terms"}</small></div></div>

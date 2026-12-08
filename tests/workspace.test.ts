@@ -34,7 +34,7 @@ function request(path: string, method = "GET", body?: unknown, actor: string | n
 const profile = { line: "personal", product: "Homeowners", state: "TX", premium: "2400", fees: "0", months: "12", notes: "" };
 const policyData = { title: "2027 homeowners renewal", profile, effectiveDate: "2027-02-01", expirationDate: "2028-02-01" };
 
-test("two staff share durable case records while every nested route and AI turn enforces client and policy scope", async () => {
+test("two staff share durable records and nested routes enforce client and policy scope", async () => {
   const { db, env } = fixture();
   const call = (path: string, method = "GET", data?: unknown, actor: string | null = staff1) => workspaceApi(request(path, method, data, actor), env, fakeAuth);
   async function ok(path: string, method = "GET", data?: unknown, actor = staff1) {
@@ -76,57 +76,32 @@ test("two staff share durable case records while every nested route and AI turn 
     assert.equal((await ok(p1)).quotes[0].premium, 1995);
     await ok(p1, "PATCH", { ...policyData, profile: { ...profile, premium: "2600" } });
     assert.equal((await ok(p1)).quotes[0].comparable, false);
-    assert.equal((await call(`${c1}/conversations`, "POST", { policyId: policy2.id })).status, 404);
-    const general = await ok(`${c1}/conversations`, "POST", { policyId: null });
-    const conversation = await ok(`${c1}/conversations`, "POST", { policyId: policy1.id });
-    const path = `${c1}/conversations/${conversation.id}`;
-    assert.equal((await call(`${c2}/conversations/${conversation.id}`)).status, 404);
-    assert.equal((await call(`${c1}/conversations/${general.id}`, "POST", { id: crypto.randomUUID(), revision: 0, question: "Compare my quotes" })).status, 422);
-    const question = { id: crypto.randomUUID(), revision: 0, question: "Review this policy" };
-    const answer = await ok(path, "POST", question);
-    assert.match(answer.turn.answer, /home-quote.txt/);
-    assert.equal(answer.turn.mode, "guided");
-    assert.equal(answer.conversation.revision, 1);
-    assert.equal((await ok(path, "POST", question)).turn.id, answer.turn.id);
-    assert.equal((await call(path, "POST", { ...question, id: crypto.randomUUID() })).status, 409);
-    assert.equal((await ok(path, "GET", undefined, staff2)).turns.length, 1);
     assert((await ok(c1)).activity.some((entry: { actor: string }) => entry.actor === staff2));
     await ok(`${c1}/archive`, "PATCH", { archived: true });
     assert.equal((await ok("/api/clients?archived=1"))[0].id, first.id);
     assert.equal((await call(p1, "PATCH", policyData)).status, 409);
-    assert.equal((await ok(path, "GET", undefined, staff2)).turns.length, 1);
+    assert.equal((await ok(p1, "GET", undefined, staff2)).quotes[0].premium, 1995);
     await ok(`${c1}/archive`, "PATCH", { archived: false });
     assert.equal((await ok(c1)).client.archivedAt, null);
   } finally { db.close(); }
 });
 
-test("the model receives only server-selected policy data and document text requires consent", async () => {
+test("the standalone database has no chat routes or conversation payloads", async () => {
   const { db, env } = fixture();
   const call = (path: string, method = "GET", data?: unknown) => workspaceApi(request(path, method, data), env, fakeAuth);
-  const originalFetch = globalThis.fetch;
-  const outbound: string[] = [];
   try {
-    const client = await (await call("/api/clients", "POST", { name: "Fictional Client" })).json();
-    const base = `/api/clients/${client.id}`;
-    const p1 = await (await call(`${base}/policies`, "POST", policyData)).json();
-    const p2 = await (await call(`${base}/policies`, "POST", { ...policyData, title: "Other renewal" })).json();
-    for (const [policy, marker] of [[p1, "SelectedPolicySentinel"], [p2, "OtherPolicySentinel"]]) {
-      const form = new FormData();
-      const text = `[Page 1]\nHomeowners declarations\nTerm premium: $2,400\n${marker}`;
-      form.set("file", new File([text], "declaration.txt")); form.set("text", text); form.set("pages", "1");
-      assert.equal((await call(`${base}/policies/${policy.id}/files`, "POST", form)).status, 201);
-    }
-    const thread = await (await call(`${base}/conversations`, "POST", { policyId: p1.id })).json();
-    globalThis.fetch = async (_url, init) => { outbound.push(String(init?.body)); return Response.json({ output: [{ content: [{ type: "output_text", text: "Policy guidance." }] }] }); };
-    env.OPENAI_API_KEY = "test-only-never-a-real-key";
-    const target = `${base}/conversations/${thread.id}`;
-    const contaminated = { id: crypto.randomUUID(), revision: 0, question: "Explain insurance deductibles", documentConsent: false, policyId: p2.id, documents: [{ text: "InjectedOtherData" }] };
-    assert.equal((await call(target, "POST", contaminated)).status, 200);
-    assert.doesNotMatch(outbound[0], /SelectedPolicySentinel|OtherPolicySentinel|InjectedOtherData/);
-    assert.equal((await call(target, "POST", { ...contaminated, id: crypto.randomUUID(), revision: 1, documentConsent: true, question: "Review this policy" })).status, 200);
-    assert.match(outbound[1], /SelectedPolicySentinel/);
-    assert.doesNotMatch(outbound[1], /OtherPolicySentinel|InjectedOtherData/);
-  } finally { globalThis.fetch = originalFetch; db.close(); }
+    const created = await call("/api/clients", "POST", { name: "Fictional Database Client" });
+    assert.equal(created.status, 201);
+    const client = await created.json();
+    const endpoint = `/api/clients/${client.id}`;
+    const session = await (await call("/api/session")).json();
+    assert.deepEqual(session, { email: staff1, demo: false });
+    assert.deepEqual(Object.keys(await (await call(endpoint)).json()).sort(), ["activity", "client", "policies"]);
+    assert.equal((await call("/api/chat", "POST", { message: "Insurance" })).status, 404);
+    assert.equal((await call(`${endpoint}/conversations`, "POST", { policyId: null })).status, 404);
+    assert.equal((await call(`${endpoint}/conversations/${crypto.randomUUID()}`)).status, 404);
+    assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='conversations'").get(), undefined);
+  } finally { db.close(); }
 });
 
 test("WorkOS callback verifies state and an active membership, and revocation invalidates a saved session", async () => {

@@ -10,5 +10,6 @@ public/pdf.worker.min.mjs
 *.tsbuildinfo
 .site-artifacts/
 .client-workspace-dev/
+.centex-client-db-dev/
 outputs/
 .openai/sites.local.json

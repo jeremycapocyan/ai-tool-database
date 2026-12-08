@@ -21,8 +21,6 @@ export interface WorkspaceEnv {
   WORKOS_API_KEY?: string;
   WORKOS_CLIENT_ID?: string;
   WORKOS_ORGANIZATION_ID?: string;
-  OPENAI_API_KEY?: string;
-  OPENAI_MODEL?: string;
 }
 export type Staff = { id: string; email: string };
 export const privateHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
