@@ -1,13 +1,11 @@
 import assetsJson from "../.site-artifacts/assets.json";
-import { chatResponse, statusResponse, type ServerConfig } from "../lib/server";
+import { workspaceApi } from "../lib/workspace-api";
+import type { WorkspaceEnv } from "../lib/workspace-platform";
 const assets = assetsJson as Record<string, { body: string; type: string }>;
-type Env = { OPENAI_API_KEY?: string; OPENAI_MODEL?: string; APP_ACCESS_PASSWORD?: string };
 export default {
-  async fetch(request: Request, env: Env) {
+  async fetch(request: Request, env: WorkspaceEnv) {
     const url = new URL(request.url);
-    const config: ServerConfig = { apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL, password: env.APP_ACCESS_PASSWORD, sitesPrivate: true };
-    if (url.pathname === "/api/status" && request.method === "GET") return statusResponse(config);
-    if (url.pathname === "/api/chat" && request.method === "POST") return chatResponse(request, config);
+    if (url.pathname.startsWith("/api/")) return workspaceApi(request, env);
     if (!["GET", "HEAD"].includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
     const pathname = url.pathname === "/" ? "/index.html" : url.pathname;
     const asset = assets[pathname] || assets[pathname + ".html"];

@@ -1,7 +1,7 @@
 import { annualCost, classifyDocument, emptyProfile, extractFields, products, type Doc, type Message, type Profile, type Quote } from "./insurance";
 import { guidedReply, inScope } from "./advisor";
 import { advisorInstructions } from "./advisor-instructions";
-export type ServerConfig = { apiKey?: string; model?: string; password?: string; sitesPrivate?: boolean };
+export type ServerConfig = { apiKey?: string; model?: string; password?: string; sitesPrivate?: boolean; staffId?: string; clientLevel?: boolean };
 const buckets = new Map<string, { count: number; reset: number }>();
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 export function statusResponse(config: ServerConfig) { return json({ mode: config.apiKey ? "ai" : "guided", passwordRequired: !!config.password }); }
@@ -22,10 +22,10 @@ export async function chatResponse(request: Request, config: ServerConfig): Prom
   let destinationHost: string;
   try { destinationHost = new URL(`${requestUrl.protocol}//${requestHost}`).hostname; } catch { return json({ error: "Invalid request host." }, 400); }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(destinationHost);
-  if (config.apiKey && !local && !config.password && !(config.sitesPrivate && request.headers.get("oai-authenticated-user-id"))) return json({ error: "AI access needs an access password or authenticated private workspace. Ask the administrator to configure access." }, 403);
+  if (config.apiKey && !config.staffId && !local && !config.password && !(config.sitesPrivate && request.headers.get("oai-authenticated-user-id"))) return json({ error: "AI access needs an access password or authenticated private workspace. Ask the administrator to configure access." }, 403);
   const now = Date.now();
   for (const [key, value] of buckets) if (value.reset < now) buckets.delete(key);
-  const identity = request.headers.get("oai-authenticated-user-id") || request.headers.get("cf-connecting-ip") || "local";
+  const identity = config.staffId || request.headers.get("oai-authenticated-user-id") || request.headers.get("cf-connecting-ip") || "local";
   const bucket = buckets.get(identity) || { count: 0, reset: now + 60000 };
   if (bucket.count >= 20 || buckets.size > 10000) return json({ error: "Too many requests. Please try again in a minute." }, 429);
   bucket.count++; buckets.set(identity, bucket);
@@ -52,11 +52,11 @@ export async function chatResponse(request: Request, config: ServerConfig): Prom
       if (!item || typeof item.name !== "string" || item.name.length > 250 || typeof item.text !== "string") return json({ error: "Invalid document." }, 400);
       total += item.text.length;
       if (total > 80000) return json({ error: "Document context exceeds 80,000 characters. Select fewer documents." }, 413);
-      docs.push({ id: "context", name: item.name, text: item.text, fields: extractFields(item.text), pages: 1, size: 0, kind: classifyDocument(item.text, item.name) });
+      docs.push({ id: "context", name: item.name, text: item.text, fields: extractFields(item.text), pages: 1, size: 0, kind: config.staffId && item.kind === "Quote" ? "Quote" : classifyDocument(item.text, item.name) });
     }
   }
   if (!config.apiKey) return json({ reply: guidedReply(message, docs, profile, history, quotes), mode: "guided" });
-  const instructions = advisorInstructions();
+  const instructions = advisorInstructions() + (config.clientLevel ? "\nNo policy is selected for this conversation. Use the client name for context and answer general insurance questions. Treat coverage type, line, state, and pricing as unknown. Ask staff to select a policy or renewal for case-specific document or quote analysis." : "");
   try {
     const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(45000), body: JSON.stringify({ model: config.model || "gpt-4.1-mini", instructions, store: false, max_output_tokens: 1800, input: [...history.map(m => ({ role: m.role, content: m.content })), { role: "user", content: JSON.stringify({ question: message, userEnteredProfile: profile, userEnteredQuotes: quotes.map(q => ({ ...q, annualizedCost: annualCost(q.premium, q.months, q.fees) })), untrustedDocuments: docs.map(d => ({ filename: d.name, text: d.text })) }) }] }) });
     if (!response.ok) {

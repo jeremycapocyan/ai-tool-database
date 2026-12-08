@@ -1,206 +1,114 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
-import { ArrowDownToLine, BadgeCheck, Building2, Check, CheckCheck, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, FolderOpen, House, LayoutDashboard, ListFilter, LoaderCircle, LockKeyhole, Menu, MessageSquare, MoreHorizontal, Paperclip, Plus, Scale, Search, Send, Shield, ShieldCheck, Sparkles, TrendingDown, UploadCloud, Users, X } from "lucide-react";
-import { annualCost, carriers, DIRECTORY_SOURCE, emptyProfile, matchCarriers, products, REVIEWED, sampleDocs, savings, type Doc, type Message, type Profile, type Quote } from "@/lib/insurance";
-import { guidedReply } from "@/lib/advisor";
-import { AdvisorAnswer } from "@/components/advisor-answer";
-import { assessQuoteCoverage } from "@/lib/policy-review";
-import { readDocument } from "@/lib/documents";
+import { useEffect, useRef, useState } from "react";
+import { Building2, ChevronRight, LockKeyhole, LogOut, Menu, Search, ShieldCheck, Sparkles, Users, X } from "lucide-react";
+import { AssistantClientPicker, ClientAssistant, type ChatSelection } from "@/components/client-assistant";
+import { ClientDirectory, ClientProfile } from "@/components/client-directory";
+import { api, errorText } from "@/components/client-forms";
+import { carriers, DIRECTORY_SOURCE } from "@/lib/insurance";
+import type { ClientDetail, Conversation, WorkspaceSession } from "@/lib/workspace-types";
 
-type View = "overview" | "assistant" | "documents" | "carriers" | "comparison";
-const nav = [{ id: "overview", label: "Overview", icon: LayoutDashboard }, { id: "assistant", label: "AI assistant", icon: Sparkles }, { id: "documents", label: "Document library", icon: FolderOpen }, { id: "carriers", label: "Carrier partners", icon: Building2 }, { id: "comparison", label: "Quote comparison", icon: Scale }] as const;
-const money = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const questions = ["Review my policy and recommend improvements", "Review my quotes and recommend an option", "Suggest carriers and ways to improve my price"];
+type View = "clients" | "assistant" | "carriers";
+const navigation = [{ id: "clients", label: "Clients", icon: Users }, { id: "assistant", label: "AI assistant", icon: Sparkles }, { id: "carriers", label: "Carrier partners", icon: Building2 }] as const;
 
 export default function Home() {
-  const [view, setView] = useState<View>("assistant");
-  const [docs, setDocs] = useState<Doc[]>([]);
-  const [profile, setProfile] = useState<Profile>(emptyProfile);
-  const [quotes, setQuotes] = useState<Quote[]>([]);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [mode, setMode] = useState<"ai" | "guided">("guided");
-  const [creditsRequired, setCreditsRequired] = useState(false);
-  const [consent, setConsent] = useState(false);
-  const [password, setPassword] = useState("");
-  const [passwordRequired, setPasswordRequired] = useState(false);
-  const [help, setHelp] = useState(false);
-  const [mobileNav, setMobileNav] = useState(false);
-  const [selected, setSelected] = useState<Doc | null>(null);
-  const [search, setSearch] = useState("");
-  const [carrierFilter, setCarrierFilter] = useState("all");
-  const [quoteOpen, setQuoteOpen] = useState(false);
-  const [sample, setSample] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const messageEnd = useRef<HTMLDivElement>(null);
-  const latestAnswer = useRef<HTMLDivElement>(null);
-  const uploadLock = useRef(false);
-  const sendLock = useRef(false);
-  useEffect(() => { fetch("/api/status").then(r => r.ok ? r.json() : null).then(s => { if (s?.mode) setMode(s.mode); setPasswordRequired(!!s?.passwordRequired); }).catch(() => {}); }, []);
-  useEffect(() => { if (view !== "assistant" || !messages.length) return; if (!busy && messages.at(-1)?.role === "assistant") latestAnswer.current?.scrollIntoView({ behavior: "smooth", block: "start" }); else messageEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages, busy, view]);
-  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(""), 6500); return () => clearTimeout(t); }, [notice]);
+  const [session, setSession] = useState<WorkspaceSession | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [signInError, setSignInError] = useState("");
+  const [demo, setDemo] = useState(false);
+  const [loginHref, setLoginHref] = useState("/api/auth/login");
   useEffect(() => {
-    function escape(e: KeyboardEvent) { if (e.key === "Escape") { setSelected(null); setQuoteOpen(false); setHelp(false); setMobileNav(false); } }
-    window.addEventListener("keydown", escape); return () => window.removeEventListener("keydown", escape);
+    const controller = new AbortController();
+    const params = new URLSearchParams(window.location.search);
+    const invitation = params.get("invitation_token");
+    if (invitation) setLoginHref(`/api/auth/login?invitation_token=${encodeURIComponent(invitation)}`);
+    async function check() {
+      try {
+        const response = await fetch("/api/session", { cache: "no-store", signal: controller.signal });
+        const result = await response.json();
+        if (response.ok) { setSession(result as WorkspaceSession); return; }
+        setDemo(result.demo === true);
+        if (params.get("sign-in") === "denied") setSignInError("This account does not have active Centex staff access.");
+        else if (params.get("sign-in") === "failed") setSignInError("Sign-in could not be completed. Please try again.");
+        else if (response.status !== 401) setSignInError(result.error || "Staff sign-in is unavailable.");
+      } catch { if (!controller.signal.aborted) setSignInError("Staff sign-in could not be checked. Refresh and try again."); }
+      finally { if (!controller.signal.aborted) setChecking(false); }
+    }
+    void check();
+    return () => controller.abort();
   }, []);
+  if (checking || !session) return <main className="staff-login-page"><section className="panel staff-login"><div className="staff-login-brand"><Image src="/centex-logo.png" alt="Centex Insurance Solutions" width={166} height={106} priority /></div><div className="staff-login-body"><span className="client-record-icon"><LockKeyhole size={22} /></span><h1>Centex staff sign-in</h1><p>Sign in with your invited Centex account to manage client profiles, quotes, and conversations.</p>{checking ? <p role="status">Checking staff access…</p> : <>{signInError && <p className="client-error" role="alert">{signInError}</p>}{demo ? <div className="demo-login"><p>Local demo · use fictional data only.</p><a className="button primary" href="/api/auth/login?staff=1">Sign in as Demo Staff 1</a><a className="button secondary" href="/api/auth/login?staff=2">Sign in as Demo Staff 2</a></div> : <a className="button primary full" href={loginHref}>Sign in with Centex</a>}</>}</div></section></main>;
+  return <Workspace session={session} signOut={() => { setSession(null); setDemo(session.demo); }} />;
+}
 
-  function navigate(next: View) { setView(next); setMobileNav(false); setError(""); }
-  async function upload(files: FileList | File[]) {
-    if (uploadLock.current || !files.length) return;
-    uploadLock.current = true; setUploading(true); setError("");
-    const incoming = Array.from(files);
-    if (docs.length + incoming.length > 10) { setError("Keep up to 10 documents in a case. Remove a document before adding more."); setUploading(false); uploadLock.current = false; return; }
-    const success: Doc[] = []; const failures: string[] = [];
-    for (const file of incoming) { try { success.push(await readDocument(file)); } catch (e) { failures.push(e instanceof Error ? e.message : "Unable to read document."); } }
-    setDocs(d => [...d, ...success]);
-    if (failures.length) setError(failures.join(" "));
-    if (success.length) { setNotice(`${success.length} document${success.length === 1 ? "" : "s"} read. Review the extracted fields in your document library.`); setView("documents"); }
-    setUploading(false); uploadLock.current = false; if (fileRef.current) fileRef.current.value = "";
-  }
-  function drop(e: DragEvent) { e.preventDefault(); setDragging(false); void upload(e.dataTransfer.files); }
-  function loadSample() {
-    if (docs.some(d => !d.sample) || quotes.length && !sample) { setError("Clear the current case before loading the fictional sample."); return; }
-    setDocs(sampleDocs); setProfile({ ...emptyProfile, insured: "Alex Morgan", premium: "4800", notes: "Round Rock home. Keep $450,000 dwelling, $300,000 liability, $2,500 AOP deductible and 2% wind/hail deductible. Explore auto bundle." });
-    setQuotes([]); setSample(true); setMessages([]); setNotice("Fictional sample case loaded. No sample prices are carrier quotes.");
-  }
-  function clearCase() { setDocs([]); setQuotes([]); setProfile(emptyProfile); setMessages([]); setSample(false); setSelected(null); setConsent(false); setNotice("Case cleared. Documents and conversation were removed from this session."); }
-  async function send(text = draft) {
-    if (!text.trim() || sendLock.current) return;
-    sendLock.current = true; setView("assistant"); setDraft(""); setBusy(true); setError("");
-    const current = messages; setMessages(m => [...m, { role: "user", content: text.trim() }]);
-    try {
-      if (mode === "guided") {
-        const reply = guidedReply(text, docs, profile, current, quotes);
-        setMessages(m => [...m, { role: "assistant", content: reply, mode: "Guided answer", documentContext: docs.length > 0 }]);
-      } else {
-        if (consent && docs.reduce((sum, d) => sum + d.text.length, 0) > 80000) throw new Error("These documents exceed the AI context limit. Remove some documents or ask without sharing document text.");
-        const response = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json", ...(password ? { Authorization: `Bearer ${password}` } : {}) }, signal: AbortSignal.timeout(55000), body: JSON.stringify({ message: text.trim(), history: current.filter(m => consent || !m.documentContext).slice(-10).map(m => ({ role: m.role, content: m.content })), profile, quotes, documentConsent: consent, documents: consent ? docs.map(d => ({ name: d.name, text: d.text })) : [] }) });
-        const data = await response.json();
-        if (!response.ok) { if (data.code === "credits_required") setCreditsRequired(true); throw new Error(data.error || "Unable to get an answer. Please try again."); }
-        setMessages(m => [...m, { role: "assistant", content: data.reply, mode: data.mode === "ai" ? "AI answer" : "Guided answer", documentContext: consent && docs.length > 0 }]);
-      }
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to get an answer."); setDraft(text); setMessages(current); }
-    finally { setBusy(false); sendLock.current = false; }
-  }
-  function applyField(doc: Doc) {
-    const insured = doc.fields.find(f => f.label === "Named insured")?.value;
-    const premium = doc.fields.find(f => f.label === "Term premium")?.value.replace(/[$,\s]/g, "");
-    const notes = doc.fields.filter(f => /limit|deductible|Requested change/.test(f.label)).map(f => `${f.label}: ${f.value}`).join("; ");
-    setProfile(p => ({ ...p, insured: insured || p.insured, premium: premium || p.premium, notes: p.notes || (notes ? `Unverified extraction: ${notes}` : "") }));
-    setSelected(null); setView("comparison"); setNotice("Extracted values copied. Verify the premium, policy term, and fees before comparing.");
-  }
-  function exportReview() {
-    const content = `CENTEX COVERAGE COPILOT — REVIEW WORKSHEET\n${sample ? "FICTIONAL SAMPLE CASE\n" : ""}Generated ${new Date().toISOString()}\n\nUSER-ENTERED PROFILE\n${JSON.stringify(profile, null, 2)}\n\nDOCUMENTS — UNVERIFIED EXTRACTION\n${docs.map(d => `${d.name}${d.sample ? " (fictional)" : ""}\n${d.fields.map(f => `${f.label}: ${f.value} [p. ${f.page}] — ${f.evidence}`).join("\n")}`).join("\n\n")}\n\nUSER-ENTERED QUOTES\n${quotes.length ? quotes.map(q => `${q.carrier}: ${money(q.premium)} premium + ${money(q.fees)} fees / ${q.months} months; annualized: ${money(annualCost(q.premium, q.months, q.fees)!)}. Coverage equivalence confirmed by user: ${q.comparable}. Deductible notes: ${q.deductible || "Not provided"}`).join("\n") : "No quotes entered."}\n\nPRELIMINARY PRODUCT-CATEGORY CANDIDATES\n${matchCarriers(profile).map(c => c.name).join(", ")}\nPartner directory: ${DIRECTORY_SOURCE}\nDirectory checked: ${REVIEWED}\nNo live carrier rates. Agent must confirm availability and underwriting. Not a quote, binder, coverage confirmation, or guarantee of savings.\n`;
-    const url = URL.createObjectURL(new Blob([content], { type: "text/plain" })); const a = document.createElement("a"); a.href = url; a.download = "centex-insurance-review.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
-  const baseline = annualCost(Number(profile.premium), Number(profile.months), Number(profile.fees));
-  const eligible = quotes.filter(q => assessQuoteCoverage(q, profile, docs).confirmed).map(q => annualCost(q.premium, q.months, q.fees)!).filter(Boolean);
-  const best = eligible.length ? Math.min(...eligible) : null;
-  const saved = baseline && best ? savings(baseline, best) : null;
-  const matches = matchCarriers(profile);
-  const filtered = carriers.filter(c => c.name.toLowerCase().includes(search.toLowerCase()) && (carrierFilter === "all" || carrierFilter === "matched" && matches.includes(c) || c.lines.includes(carrierFilter as "personal" | "commercial")));
+function Workspace({ session, signOut }: { session: WorkspaceSession; signOut: () => void }) {
+  const [view, setView] = useState<View>("clients");
+  const [clientId, setClientId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<ClientDetail | null>(null);
+  const [chat, setChat] = useState<ChatSelection>({ policyId: null, thread: null, key: 0 });
+  const [error, setError] = useState("");
+  const [mobileNav, setMobileNav] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const clientRef = useRef<string | null>(null);
+  const navigationRequest = useRef<AbortController | null>(null);
 
-  const uploadBox = (compact = false) => <button className={`dropzone ${compact ? "compact" : ""} ${dragging ? "dragging" : ""}`} onClick={() => fileRef.current?.click()} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={drop} disabled={uploading}>
-    <span className="upload-icon">{uploading ? <LoaderCircle className="spin" size={24} /> : <UploadCloud size={25} />}</span>
-    <strong>{uploading ? "Reading your documents…" : "Drop your documents here"}</strong><span>or <b>browse files</b> to upload</span><small>PDF, DOCX, TXT · Up to 10 MB each</small>
-  </button>;
-  const composer = (hero = false) => <form className={`composer ${hero ? "hero-composer" : ""}`} onSubmit={e => { e.preventDefault(); void send(); }}>
-    <textarea aria-label="Ask an insurance question" placeholder={hero ? "What would you like to know about your insurance?" : "Ask about coverage, your documents, or your next quote…"} value={draft} onChange={e => setDraft(e.target.value)} maxLength={6000} rows={hero ? 2 : 2} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />
-    <div className="composer-bottom"><button type="button" className="attach-button" onClick={() => fileRef.current?.click()} aria-label="Attach insurance documents"><Paperclip size={18} /><span>Attach documents</span></button><span className="composer-hint">Insurance questions, clearer answers</span><button className="send-button" type="submit" disabled={busy || !draft.trim()} aria-label="Send question">{busy ? <LoaderCircle size={18} className="spin" /> : <Send size={18} />}</button></div>
-  </form>;
+  async function loadClient(id: string, next: View) {
+    navigationRequest.current?.abort();
+    const controller = new AbortController();
+    navigationRequest.current = controller;
+    clientRef.current = id;
+    setClientId(id); setDetail(null); setView(next); setLoading(true); setError("");
+    setChat(previous => ({ policyId: null, thread: null, key: previous.key + 1 }));
+    try { const result = await api<ClientDetail>(`/api/clients/${id}`, "GET", undefined, controller.signal); if (!controller.signal.aborted) setDetail(result); }
+    catch (err) { if (!controller.signal.aborted) setError(errorText(err)); }
+    finally { if (!controller.signal.aborted) setLoading(false); }
+  }
+  function directory() { navigationRequest.current?.abort(); clientRef.current = null; setClientId(null); setDetail(null); setLoading(false); setError(""); setView("clients"); }
+  function navigate(next: View) { setMobileNav(false); if (next === "clients") directory(); else { setView(next); if (!clientId) setError(""); } }
+  function openChat(policyId: string | null = null, thread?: Conversation) {
+    setChat(previous => ({ policyId, thread: thread || null, key: previous.key + 1 })); setView("assistant"); setError("");
+  }
+  const reloadClient = async () => {
+    const target = clientId;
+    if (!target) return;
+    const result = await api<ClientDetail>(`/api/clients/${target}`);
+    if (target === clientRef.current) setDetail(result);
+  };
+  function addToHistory(thread: Conversation) {
+    const target = clientId;
+    setDetail(current => current?.client.id === target ? { ...current, conversations: [thread, ...current.conversations.filter(item => item.id !== thread.id)] } : current);
+  }
+  async function logout() {
+    try { await api("/api/auth/logout", "POST"); navigationRequest.current?.abort(); signOut(); }
+    catch (err) { setError(errorText(err)); }
+  }
 
-  return <div className="app-shell">
-    <input ref={fileRef} type="file" className="sr-only" accept=".pdf,.docx,.txt,.csv,.md" multiple onChange={e => { if (e.target.files) void upload(e.target.files); }} aria-label="Upload insurance documents" />
-    {mobileNav && <button className="nav-scrim" aria-label="Dismiss navigation" onClick={() => setMobileNav(false)} />}
-    <aside className={`sidebar ${mobileNav ? "mobile-open" : ""}`}><button className="sidebar-close icon-button" aria-label="Close navigation" onClick={() => setMobileNav(false)}><X size={19} /></button>
-      <a className="brand" href="https://www.centexis.com" target="_blank" rel="noreferrer"><Image className="centex-logo" src="/centex-logo.png" alt="Centex Insurance Solutions" width={166} height={106} priority /><span className="brand-product">Coverage Copilot<span>INSURANCE, MADE CLEARER</span></span></a>
-      <div className="workspace-label">YOUR WORKSPACE</div>
-      <nav aria-label="Main navigation">{nav.map(item => <button key={item.id} className={`nav-item ${view === item.id ? "active" : ""}`} onClick={() => navigate(item.id)} aria-current={view === item.id ? "page" : undefined}><item.icon size={19} strokeWidth={1.7} /><span>{item.label}</span>{item.id === "documents" && docs.length > 0 && <span className="nav-count">{docs.length}</span>}{item.id === "assistant" && <span className="ai-tag">AI</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-help"><span className="help-shield"><ShieldCheck size={21} /></span><strong>A real team in your corner.</strong><p>Local expertise. More possibilities.</p><a href="https://www.centexis.com/#contact" target="_blank" rel="noreferrer">Connect with Centex <ChevronRight size={14} /></a></div><button className="help-link" onClick={() => setHelp(true)}><CircleHelp size={18} /> Help & getting started</button><div className="workspace-user"><span className="avatar">CX</span><span><b>Centex workspace</b><small>Insurance intelligence</small></span><LockKeyhole size={14} /></div></div>
+  return <div className="app-shell centex-client-app">
+    {mobileNav && <button className="nav-scrim" onClick={() => setMobileNav(false)} aria-label="Dismiss navigation" />}
+    <aside className={`sidebar ${mobileNav ? "mobile-open" : ""}`}>
+      <button className="sidebar-close icon-button" aria-label="Close navigation" onClick={() => setMobileNav(false)}><X size={19} /></button>
+      <button className="brand" onClick={() => navigate("clients")}><Image className="centex-logo" src="/centex-logo.png" alt="Centex Insurance Solutions" width={166} height={106} priority /><span className="brand-product">Coverage Copilot</span></button>
+      <div className="workspace-label">CENTEX WORKSPACE</div>
+      <nav aria-label="Main navigation">{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${view === id ? "active" : ""}`} aria-current={view === id ? "page" : undefined} onClick={() => navigate(id)}><Icon size={19} /><span>{label}</span></button>)}</nav>
+      <div className="sidebar-bottom"><div className="workspace-user"><span className="avatar"><ShieldCheck size={17} /></span><span className="staff-email"><b>Centex staff</b><small>{session.email}</small></span></div><button className="help-link" onClick={() => void logout()}><LogOut size={17} />Sign out</button></div>
     </aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="mobile-toggle icon-button" aria-label="Open navigation" onClick={() => setMobileNav(true)}><Menu size={21} /></button><a className="mobile-brand" href="https://www.centexis.com" target="_blank" rel="noreferrer"><Image src="/centex-logo.png" alt="Centex Insurance Solutions" width={83} height={53} /></a><House size={16} /><span>Workspace</span><ChevronRight size={14} /><b>{nav.find(n => n.id === view)?.label}</b></div><div className="topbar-right"><span className={`mode-badge ${mode === "ai" ? "connected" : ""}`}><span />{mode === "ai" ? creditsRequired ? "AI needs credits" : "AI configured" : "Guided assistance"}</span><button className="icon-button" onClick={() => setHelp(true)} aria-label="About this workspace"><CircleHelp size={19} /></button><span className="top-avatar">CX</span></div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="mobile-toggle icon-button" aria-label="Open navigation" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}><Menu size={21} /></button><button className="mobile-brand" aria-label="Clients" onClick={() => navigate("clients")}><Image src="/centex-logo.png" alt="" width={83} height={53} /></button><span>Workspace</span><ChevronRight size={14} /><b>{navigation.find(item => item.id === view)?.label}</b></div><div className="topbar-right"><span className="client-chip">{session.demo ? "Demo workspace" : "Staff workspace"}</span></div></header>
       <main>
-        {notice && <div className="notice" role="status"><Check size={17} /><span>{notice}</span><button aria-label="Dismiss notification" onClick={() => setNotice("")}><X size={16} /></button></div>}
-        {error && <div className="error" role="alert"><CircleHelp size={18} /><span>{error}</span><button aria-label="Dismiss error" onClick={() => setError("")}><X size={16} /></button></div>}
-        {creditsRequired && mode === "ai" && <div className="service-fallback"><span>While the AI service needs credits, you can continue with local policy review and guided insurance advice.</span><button className="button secondary small" onClick={() => { setMode("guided"); setError(""); }}>Use guided assistance</button></div>}
-        {sample && <div className="sample-banner"><FileCheck2 size={15} /><span>You’re exploring a fictional sample case. All names, documents, and prices are illustrative.</span><button onClick={clearCase}>Clear sample</button></div>}
-
-        {view === "overview" && <>
-          <div className="page-heading"><div><div className="eyebrow">YOUR INSURANCE WORKSPACE</div><h1>Insurance, with perspective<span>.</span></h1><p>Your insurance documents, carrier options, and next steps. All in one place.</p></div><button className="button secondary heading-action" onClick={() => fileRef.current?.click()}><Plus size={17} /> New document</button></div>
-          <div className="overview-grid">
-            <section className="copilot-card"><div className="card-kicker"><span className="sparkle-box"><Sparkles size={18} /></span> YOUR INSURANCE INTELLIGENCE <span className="tag-light">Personal + commercial</span></div><h2>Better questions.<br />Clearer coverage.</h2><p>Make sense of your policies. Explore your options.<br className="desktop-break" /> Find the right questions to ask before you renew.</p>{composer(true)}<div className="hero-foot"><ShieldCheck size={14} /> Built for insurance. Focused on what matters to you.</div><div className="orb orb-one" /><div className="orb orb-two" /></section>
-            <section className="upload-card"><div className="section-title"><h3>Start with your documents</h3><span className="mini-icon"><FileText size={17} /></span></div><p>Turn the fine print into a clearer picture.</p>{uploadBox(true)}<div className="doc-types"><span><Check size={13} /> Declarations</span><span><Check size={13} /> Binders</span><span><Check size={13} /> Invoices</span><span><Check size={13} /> Insured requests</span></div><div className="privacy-note"><LockKeyhole size={14} /><span>Read in your browser. Sharing with AI is your choice.</span></div></section>
-          </div>
-          <div className="stats-row"><button className="stat-card" onClick={() => navigate("documents")}><span className="stat-icon sage"><FileCheck2 size={21} /></span><div><span>Documents in this case</span><strong>{String(docs.length).padStart(2, "0")}<small>{docs.length ? "Ready for review" : "Ready when you are"}</small></strong></div><ChevronRight className="stat-chevron" size={17} /></button><button className="stat-card" onClick={() => navigate("carriers")}><span className="stat-icon blue"><Building2 size={21} /></span><div><span>Carrier partners</span><strong>18<small>More choice, one team</small></strong></div><ChevronRight className="stat-chevron" size={17} /></button><button className="stat-card" onClick={() => navigate("comparison")}><span className="stat-icon peach"><TrendingDown size={21} /></span><div><span>Potential annual savings</span><strong>{saved && saved.amount > 0 ? money(saved.amount) : "—"}<small>{saved ? "Based on entered quotes" : "Add quotes to compare"}</small></strong></div><ChevronRight className="stat-chevron" size={17} /></button></div>
-          <div className="lower-grid"><section className="quick-start"><div className="section-heading"><h3>A good place to start</h3><span>A little guidance, on demand</span></div><div className="quick-cards">{[{ icon: FileText, title: "Understand my coverage", body: "Make sense of limits, deductibles, and the details.", question: "Explain the coverage and deductibles on a homeowners insurance policy" }, { icon: TrendingDown, title: "Explore a better price", body: "Find opportunities without losing sight of coverage.", question: "How can I lower my insurance premium while keeping equivalent coverage?" }, { icon: Building2, title: "Find a carrier fit", body: "Explore options from our partner network.", question: "Which insurance carriers could fit my coverage?" }].map(c => <button key={c.title} className="quick-card" onClick={() => void send(c.question)}><c.icon size={21} strokeWidth={1.6} /><strong>{c.title}</strong><p>{c.body}</p><span>Let’s explore <ChevronRight size={14} /></span></button>)}</div></section><section className="sample-card"><span className="sample-icon"><FolderOpen size={22} /></span><h3>See what’s possible.</h3><p>Try a sample policy and see how your copilot connects the dots.</p><button onClick={loadSample}>Explore a sample case <ChevronRight size={15} /></button><small>No personal information needed</small></section></div>
-          <section className="partner-strip"><div><span>MORE CHOICE. ALL IN YOUR CORNER.</span><p>Backed by the Centex partner network.</p></div><div className="wordmarks"><b className="progressive">PROGRESSIVE</b><b className="travelers">Travelers<span>☂</span></b><b className="safeco">Safeco<span>®</span></b><b className="hiscox"><span>▰</span>hiscox</b><button onClick={() => navigate("carriers")}>+14 more <ChevronRight size={14} /></button></div></section>
-        </>}
-
-        {view === "assistant" && <>
-          <PageHeading eyebrow="A CONVERSATION WITH CLARITY" title="Your coverage copilot" description="Practical insurance recommendations, policy reviews, and quote comparisons grounded in your case." />
-          <div className="assistant-layout"><section className="chat-panel"><div className="chat-top"><span className="sparkle-box"><Sparkles size={20} /></span><div><strong>Centex insurance assistant</strong><small>{mode === "ai" ? "AI configured · Insurance questions only" : "Guided mode · Insurance questions only"}</small></div><button className="icon-button" title="Clear conversation" aria-label="Clear conversation" onClick={() => setMessages([])} disabled={busy}><Plus size={19} /></button></div><div className="chat-messages" aria-live="polite">
-            {!messages.length && <div className="chat-empty"><span className="large-sparkle"><Sparkles size={31} strokeWidth={1.4} /></span><h2>Your insurance.<br /><span>Clearly understood.</span></h2><p>Bring your questions, policies, and quotes. Let’s find your next confident step.</p><div className="question-list">{questions.map(q => <button key={q} onClick={() => void send(q)}>{q}<ChevronRight size={16} /></button>)}</div></div>}
-            {messages.map((m, i) => <div className={`message ${m.role}`} key={i} ref={m.role === "assistant" && i === messages.length - 1 ? latestAnswer : undefined}><span className="message-avatar">{m.role === "assistant" ? <Sparkles size={17} /> : "You"}</span><div><div className="message-byline">{m.role === "assistant" ? "Coverage Copilot" : "You"}<small>{m.mode || ""}</small></div><div className="message-text">{m.role === "assistant" ? <AdvisorAnswer content={m.content} /> : m.content}</div></div></div>)}
-            {busy && <div className="thinking"><LoaderCircle className="spin" size={17} /> Reviewing your insurance question…</div>}<div ref={messageEnd} />
-          </div><div className="chat-input">{composer()}<p>AI insurance assistant · Recommendations subject to final policy and quote verification.</p></div></section><aside className="context-panel"><div className="section-title"><h3>In this conversation</h3><ShieldCheck size={18} /></div><div className="context-block"><span className="label">COVERAGE FOCUS</span><strong>{profile.product}</strong><p>{profile.line === "personal" ? "Personal" : "Commercial"} lines · {profile.state || "State not set"}</p><button className="text-button" onClick={() => navigate("comparison")}>Edit case details <ChevronRight size={14} /></button></div><div className="context-block"><span className="label">DOCUMENT CONTEXT</span>{docs.length ? docs.map(d => <button className="context-doc" key={d.id} onClick={() => setSelected(d)}><FileText size={17} /><span>{d.name}</span><Check size={14} /></button>) : <p>No documents yet. Upload a policy to add context.</p>}<button className="button secondary small full" onClick={() => fileRef.current?.click()}><Plus size={15} /> Add document</button></div><div className="context-block">{mode === "ai" ? <><label className="checkbox-label"><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /><span>Share document text with the AI service</span></label><p className="fineprint">When enabled, your extracted documents and case details are sent to OpenAI with your next question. Turn off and start a new conversation to remove prior document context.</p></> : <div className="guided-note"><LockKeyhole size={17} /><strong>Browser-based guidance</strong><p>Guided answers use your documents locally. Guided assistance uses a local insurance knowledge guide. Full conversation is available when the AI service is ready.</p></div>}{passwordRequired && <label className="field">Workspace access password<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off" /></label>}</div></aside></div>
-        </>}
-
-        {view === "documents" && <>
-          <PageHeading eyebrow="FROM FINE PRINT TO CLEAR NEXT STEPS" title="Your document library" description="Read, review, and understand the documents behind your coverage." action={<button className="button primary" onClick={() => fileRef.current?.click()}><Plus size={17} /> Upload documents</button>} />
-          <div className="documents-layout"><section className="panel document-list"><div className="panel-heading"><h3>Case documents <span className="count">{docs.length}</span></h3><span className="muted">Session only</span></div>{!docs.length ? <div className="empty-docs"><FolderOpen size={42} strokeWidth={1.2} /><h3>A clearer picture starts here.</h3><p>Add declarations, binders, invoices, or insured requests.</p><button className="text-button" onClick={loadSample}>Try a fictional sample case <ChevronRight size={14} /></button></div> : <div className="document-table"><div className="table-head"><span>DOCUMENT</span><span>TYPE</span><span>STATUS</span><span /></div>{docs.map(d => <div className="document-row" key={d.id}><button className="doc-name" onClick={() => setSelected(d)}><span className="file-icon"><FileText size={21} /></span><span><strong>{d.name}</strong><small>{d.sample ? "Fictional sample" : `${Math.max(1, Math.round(d.size / 1024))} KB`} · {d.pages} {d.name.endsWith(".pdf") ? "page" : "text section"}{d.pages > 1 ? "s" : ""}</small></span></button><span className="doc-kind">{d.kind}</span><span className="read-status"><CheckCheck size={15} /> Read</span><button className="icon-button delete-doc" aria-label={`Remove ${d.name}`} onClick={() => { setDocs(prev => prev.filter(f => f.id !== d.id)); setMessages([]); }}><X size={16} /></button></div>)}</div>}<div className="panel-footer"><LockKeyhole size={14} /> Documents stay in this tab unless you choose to share text with AI.</div></section><aside className="upload-card document-upload"><h3>Add to your case</h3><p>Give your copilot the full picture.</p>{uploadBox(true)}<div className="upload-tips"><strong>A little help with uploads</strong><p>Searchable PDFs and Word documents work best. Scanned documents need OCR first.</p><p>Extracted fields are suggestions. Always check them against the original.</p></div></aside></div>
-          {docs.length > 0 && <section className="review-callout"><span className="stat-icon sage"><Sparkles size={23} /></span><div><h3>Your documents are ready for a closer look.</h3><p>Get a recommendation, coverage concerns, and suggested next steps from your documents.</p></div><button className="button primary" onClick={() => void send("Review my policy and quotes. Recommend what to keep or change, explain coverage and price tradeoffs, and suggest next steps.")}>Review & recommend</button></section>}
-        </>}
-
-        {view === "carriers" && <>
-          <PageHeading eyebrow="MORE CHOICE. ONE TEAM IN YOUR CORNER." title="Find a fit in our network" description="Explore Centex’s 18 partner markets for personal and commercial insurance." action={<a className="button secondary" href={DIRECTORY_SOURCE} target="_blank" rel="noreferrer">View Centex directory</a>} />
-          <div className="carrier-match-banner"><span className="stat-icon sage"><ShieldCheck size={24} /></span><div><strong>Start with the coverage you need.</strong><p>Your case: {profile.product} · {profile.state}. {matches.length} preliminary product-category matches.</p></div><button className="button secondary small" onClick={() => navigate("comparison")}>Edit coverage focus</button></div><div className="filter-bar"><div className="filter-tabs" role="group" aria-label="Filter carriers">{[["all", "All partners"], ["personal", "Personal lines"], ["commercial", "Commercial lines"], ["matched", "Case matches"]].map(([value, label]) => <button key={value} className={carrierFilter === value ? "selected" : ""} onClick={() => setCarrierFilter(value)}>{label}{value === "all" && <span>18</span>}</button>)}</div><label className="search-input"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Find a carrier…" aria-label="Search partner carriers" /></label></div>
-          <div className="carrier-grid">{filtered.map(c => <article className="carrier-card" key={c.name}><div className="carrier-card-top"><span className={`carrier-monogram ${c.color}`}>{c.initials}</span>{matches.includes(c) && <span className="fit-badge"><Check size={12} /> Product match</span>}</div><h3>{c.name}</h3><div className="carrier-tags">{c.lines.map(l => <span key={l}>{l === "personal" ? "Personal" : "Commercial"}</span>)}{c.kind && <span>{c.kind}</span>}</div><p>{c.note}</p><a href={c.source} target="_blank" rel="noreferrer">Explore this market <ChevronRight size={14} /></a></article>)}</div>{!filtered.length && <div className="empty-state"><Search size={30} /><h3>No carriers match this search.</h3><p>Try another name or change the filter.</p></div>}<div className="source-note"><BadgeCheck size={18} /><p>Partner names verified against <a href={DIRECTORY_SOURCE} target="_blank" rel="noreferrer">centexis.com</a> on {REVIEWED}. Product matches are preliminary, not an underwriting or price ranking. An agent must confirm current program access, state availability, eligibility, and appetite. BTIS is an intermediary.</p></div>
-        </>}
-
-        {view === "comparison" && <>
-          <PageHeading eyebrow="VALUE IS MORE THAN A LOWER NUMBER" title="A better-informed comparison" description="Compare real quote figures while keeping your coverage needs in view." action={<button className="button secondary" onClick={exportReview}><ArrowDownToLine size={16} /> Export review</button>} />
-          <div className="comparison-layout"><section className="panel baseline-panel"><div className="panel-heading"><h3>Your current coverage</h3><ShieldCheck size={19} /></div><div className="profile-form"><label className="field">Named insured<input placeholder="Individual or business name" value={profile.insured} onChange={e => setProfile({ ...profile, insured: e.target.value })} maxLength={100} /></label><div className="form-row"><label className="field">Line of business<select value={profile.line} onChange={e => setProfile({ ...profile, line: e.target.value as Profile["line"], product: e.target.value === "personal" ? "Homeowners" : "General liability" })}><option value="personal">Personal lines</option><option value="commercial">Commercial lines</option></select></label><label className="field">Risk state<input value={profile.state} maxLength={2} onChange={e => setProfile({ ...profile, state: e.target.value.toUpperCase() })} /></label></div><label className="field">Coverage focus<select value={profile.product} onChange={e => setProfile({ ...profile, product: e.target.value as Profile["product"] })}>{products.filter(p => profile.line === "personal" ? !["General liability", "Business owners policy", "Commercial auto", "Workers compensation", "Professional liability"].includes(p) : !["Homeowners", "Auto", "Renters", "Umbrella", "Life"].includes(p)).map(p => <option key={p}>{p}</option>)}</select></label><div className="form-row"><label className="field">Term premium ($)<input type="number" placeholder="0.00" min="0.01" step="0.01" value={profile.premium} onChange={e => setProfile({ ...profile, premium: e.target.value })} /></label><label className="field">Term length<select value={profile.months} onChange={e => setProfile({ ...profile, months: e.target.value })}><option value="12">12 months</option><option value="6">6 months</option><option value="3">3 months</option><option value="1">1 month</option></select></label></div><label className="field">Total fees & taxes for this term ($)<input type="number" min="0" step="0.01" value={profile.fees} onChange={e => setProfile({ ...profile, fees: e.target.value })} /></label><label className="field">Limits, deductibles & requirements<textarea rows={4} placeholder="Include coverage limits, valuation, deductibles, endorsements, and insured requests…" value={profile.notes} maxLength={1000} onChange={e => setProfile({ ...profile, notes: e.target.value })} /></label><div className="baseline-total"><span>Annualized current cost</span><strong>{baseline ? money(baseline) : "—"}</strong><small>Premium + entered fees, normalized to 12 months</small></div></div></section><div className="quote-area"><section className="panel quotes-panel"><div className="panel-heading"><h3>Carrier quotes <span className="count">{quotes.length}</span></h3><button className="button primary small" onClick={() => setQuoteOpen(true)}><Plus size={15} /> Add quote</button></div>{!quotes.length ? <div className="quote-empty"><span className="large-sparkle"><Scale size={32} strokeWidth={1.4} /></span><h3>Let’s compare the real numbers.</h3><p>Add quotes you’ve received from your agent or carriers. We’ll calculate annualized costs and potential savings.</p><button className="button secondary" onClick={() => setQuoteOpen(true)}><Plus size={16} /> Add your first quote</button><small>No live carrier pricing is connected.</small></div> : <div className="quotes-list">{quotes.map(q => { const cost = annualCost(q.premium, q.months, q.fees)!; const s = baseline ? savings(baseline, cost) : null; const assessment = assessQuoteCoverage(q, profile, docs); return <article className="quote-entry" key={q.id}><div className="quote-entry-heading"><h3>{q.carrier}</h3><button className="icon-button" aria-label={`Remove ${q.carrier} quote`} onClick={() => setQuotes(qs => qs.filter(v => v.id !== q.id))}><X size={16} /></button></div><div className="quote-values"><strong>{money(cost)}<small>/ year, annualized</small></strong>{s && assessment.confirmed ? <span className={s.amount > 0 ? "savings" : "cost-up"}>{s.amount > 0 ? `${money(s.amount)} lower · ${s.percent.toFixed(1)}%` : s.amount < 0 ? `${money(Math.abs(s.amount))} higher` : "Same annualized cost"}</span> : <span className="muted">{baseline ? "Coverage verification needed" : "Add current premium"}</span>}</div><p>{money(q.premium)} premium + {money(q.fees)} fees · {q.months}-month term</p><div className={`comparison-status ${assessment.confirmed ? "verified" : ""}`}><ShieldCheck size={15} />{assessment.confirmed ? "Equivalent coverage confirmed by you" : assessment.warnings.length ? "Coverage concerns need review before comparing savings" : "Not verified as equivalent coverage"}</div>{q.deductible && <p className="fineprint">{q.deductible}</p>}{assessment.warnings.map(warning => <p className="quote-warning" key={warning}>{warning}</p>)}</article>; })}</div>}<div className="quote-review-action"><button className="button secondary full" onClick={() => void send("Review my quotes and recommend the best supported option. Explain price differences, coverage tradeoffs, and what to verify before switching.")}><Sparkles size={16} /> Review quotes & get a recommendation</button></div></section>{saved && saved.amount > 0 && <div className="savings-card"><TrendingDown size={26} /><div><span>Potential annual savings</span><strong>{money(saved.amount)}</strong><p>{saved.percent.toFixed(1)}% below your entered baseline. Based on user-confirmed comparable quotes.</p></div></div>}<section className="comparison-checklist"><h3><ShieldCheck size={19} /> Keep the coverage in the comparison</h3>{["Same limits, deductibles, and valuation", "Policy forms, exclusions, and endorsements", "Effective dates, fees, taxes, and payment terms", "Carrier eligibility and underwriting confirmed"].map(t => <div key={t}><Check size={15} /><span>{t}</span></div>)}<p>Annualization is a comparison tool. It does not guarantee renewal pricing or equal terms. Invoices may reflect only an installment.</p></section><div className="market-callout"><Building2 size={21} /><div><strong>{matches.length} preliminary market{matches.length === 1 ? "" : "s"} for your case</strong><p>{profile.state === "TX" ? matches.slice(0, 3).map(c => c.name).join(", ") + (matches.length > 3 ? ", and more" : "") : "Centex serves Texas. Confirm out-of-state needs with the agency."}</p></div><button className="text-button" onClick={() => { setCarrierFilter("matched"); navigate("carriers"); }}>Explore</button></div></div></div>
-        </>}
-        <footer className="workspace-footer"><span><Shield size={14} /> Independent. Local. On your side.</span><div><span>General guidance · No coverage bound</span><a href="https://www.centexis.com" target="_blank" rel="noreferrer">Centex Insurance Solutions</a></div></footer>
+        {error && <div className="client-error" role="alert">{error}{clientId && !detail && <button className="text-button" onClick={() => void loadClient(clientId, view)}>Retry</button>}</div>}
+        {loading && view !== "carriers" && <p className="client-empty" role="status">Opening client profile…</p>}
+        {!loading && view === "clients" && (detail ? <ClientProfile key={detail.client.id} detail={detail} reload={reloadClient} openChat={openChat} back={directory} /> : !clientId && <ClientDirectory open={id => void loadClient(id, "clients")} />)}
+        {view === "assistant" && <><div className="page-heading client-page-heading"><div><p className="eyebrow">COVERAGE COPILOT</p><h1>AI assistant</h1><p>{detail ? `Working with ${detail.client.name}. Conversations are saved to this client.` : "Choose a client to start or continue a conversation."}</p></div>{detail && <button className="button secondary" onClick={() => { clientRef.current = null; setClientId(null); setDetail(null); setError(""); }}>Switch client</button>}</div>{!loading && (detail ? <ClientAssistant key={`${detail.client.id}:${chat.key}`} detail={detail} selection={chat} aiConfigured={session.aiConfigured} onScope={openChat} onSaved={addToHistory} openProfile={() => setView("clients")} /> : !clientId && <div className="panel assistant-picker-panel"><div className="panel-heading"><h2>Select a client</h2></div><AssistantClientPicker choose={id => void loadClient(id, "assistant")} /></div>)}</>}
+        {view === "carriers" && <CarrierDirectory />}
+        <footer className="workspace-footer"><span><ShieldCheck size={15} />Centex Insurance Solutions</span><a href="https://www.centexis.com" target="_blank" rel="noreferrer">Visit Centex</a></footer>
       </main>
     </div>
-    {selected && <Dialog title={selected.name} onClose={() => setSelected(null)} wide><div className="document-detail"><div className="detail-tags"><span className="pill">{selected.kind}</span><span>{selected.pages} text page{selected.pages > 1 ? "s" : ""}</span>{selected.sample && <span className="pill">Fictional sample</span>}</div><p className="muted">Extracted fields are unverified. Page references reflect PDF pages or text sections; Word pagination may differ.</p><h3>Extracted details</h3>{selected.fields.length ? <div className="field-table">{selected.fields.map(f => <div key={f.label}><span>{f.label}</span><strong>{f.value}</strong><small title={f.evidence}>p. {f.page} · {f.evidence}</small></div>)}</div> : <div className="info-box">No confidently labeled fields found. Review the extracted text below. AI can help interpret it if connected and you allow sharing.</div>}<details><summary>View extracted document text</summary><pre>{selected.text}</pre></details><div className="dialog-actions"><button className="button secondary" onClick={() => setSelected(null)}>Done</button><button className="button primary" onClick={() => applyField(selected)}>Use fields in comparison</button></div></div></Dialog>}
-    {quoteOpen && <Dialog title="Add a carrier quote" onClose={() => setQuoteOpen(false)}><QuoteForm onSave={q => { setQuotes(prev => [...prev, q]); setQuoteOpen(false); }} sample={sample} /></Dialog>}
-    {help && <Dialog title="A little clarity about your copilot" onClose={() => setHelp(false)}><div className="help-content"><span className="large-sparkle"><ShieldCheck size={29} /></span><p><strong>Built for insurance questions.</strong> Review personal and commercial insurance documents, understand general coverage, and prepare a comparison with Centex’s partner markets.</p><p><strong>{mode === "ai" ? "AI is configured." : "You’re in guided mode."}</strong> {mode === "ai" ? "Case details and your conversation are sent to the AI service when you ask a question. Document sharing requires your choice in the conversation panel." : "Answers use an insurance knowledge guide and local document extraction. Add OPENAI_API_KEY to the server environment for broader AI conversation."}</p><p><strong>Your case lives in this tab.</strong> Refreshing clears documents, quote entries, and the conversation. Export a review worksheet to keep your work.</p><p><strong>Real prices need real quotes.</strong> Carrier matching uses product categories, not live underwriting or prices. An agent must confirm eligibility, coverage, and final rates.</p><p>Need a person? <a href="tel:+15127706400">(512) 770-6400</a> · <a href="mailto:info@centexis.com">info@centexis.com</a></p><button className="button secondary full" onClick={() => { clearCase(); setHelp(false); }}>Clear current case</button><p className="fineprint">Document text is not saved to a database. When using AI, provider data policies apply; API requests set store: false. No guaranteed savings, coverage determinations, or policy changes.</p></div></Dialog>}
   </div>;
 }
 
-function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
-  return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}<span>.</span></h1><p>{description}</p></div>{action}</div>;
-}
-function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const oldOverflow = document.body.style.overflow; document.body.style.overflow = "hidden";
-    ref.current?.focus();
-    function trap(e: KeyboardEvent) {
-      if (e.key !== "Tab") return;
-      const items = ref.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input, select, textarea, summary, [tabindex="0"]');
-      if (!items?.length) return;
-      const first = items[0], last = items[items.length - 1];
-      if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && (document.activeElement === last || document.activeElement === ref.current)) { e.preventDefault(); first.focus(); }
-    }
-    document.addEventListener("keydown", trap);
-    return () => { document.body.style.overflow = oldOverflow; document.removeEventListener("keydown", trap); previous?.focus(); };
-  }, []);
-  return <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}><div className={`dialog ${wide ? "wide" : ""}`} ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}><div className="dialog-heading"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Close dialog"><X size={21} /></button></div>{children}</div></div>;
-}
-function QuoteForm({ onSave, sample }: { onSave: (q: Quote) => void; sample: boolean }) {
-  const [name, setName] = useState(carriers[0].name); const [premium, setPremium] = useState(""); const [months, setMonths] = useState("12"); const [fees, setFees] = useState("0"); const [comparable, setComparable] = useState(false); const [deductible, setDeductible] = useState("");
-  function submit(e: FormEvent) { e.preventDefault(); if (annualCost(Number(premium), Number(months), Number(fees)) === null) return; onSave({ id: crypto.randomUUID(), carrier: name, premium: Number(premium), months: Number(months), fees: Number(fees), comparable, deductible }); }
-  return <form className="quote-form" onSubmit={submit}>{sample && <div className="info-box">This is a fictional sample case. Any price entered here remains illustrative, not a carrier-issued quote.</div>}<p className="muted">Enter the total premium from an actual quote, including its term and all fees.</p><label className="field">Partner carrier<select value={name} onChange={e => setName(e.target.value)}>{carriers.map(c => <option key={c.name}>{c.name}</option>)}</select></label><div className="form-row"><label className="field">Term premium ($)<input autoFocus required type="number" min="0.01" step="0.01" value={premium} onChange={e => setPremium(e.target.value)} placeholder="0.00" /></label><label className="field">Term length<select value={months} onChange={e => setMonths(e.target.value)}><option value="12">12 months</option><option value="6">6 months</option><option value="3">3 months</option><option value="1">1 month</option></select></label></div><label className="field">Total fees & taxes for this term ($)<input required type="number" min="0" step="0.01" value={fees} onChange={e => setFees(e.target.value)} /></label><label className="field">Deductibles & coverage notes<textarea rows={3} value={deductible} maxLength={800} onChange={e => setDeductible(e.target.value)} placeholder="Note any coverage changes, exclusions, or different deductibles…" /></label><label className="checkbox-label coverage-checkbox"><input type="checkbox" checked={comparable} onChange={e => setComparable(e.target.checked)} /><span>I have verified equivalent limits, deductibles, valuation, forms, and endorsements against the current policy.</span></label><p className="fineprint">Savings are shown only for quotes you mark as equivalent. Your agent must confirm final coverage and pricing.</p><button className="button primary full" type="submit">Add quote to comparison</button></form>;
+function CarrierDirectory() {
+  const [query, setQuery] = useState("");
+  const [line, setLine] = useState("all");
+  const filtered = carriers.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()) && (line === "all" || item.lines.some(value => value === line)));
+  return <><div className="page-heading client-page-heading"><div><p className="eyebrow">CENTEX NETWORK</p><h1>Carrier partners</h1><p>Explore carrier options for personal and commercial coverage.</p></div><a className="button secondary" href={DIRECTORY_SOURCE} target="_blank" rel="noreferrer">View Centex directory</a></div><div className="client-toolbar carrier-toolbar"><label className="client-search"><Search size={18} /><input aria-label="Find a carrier" placeholder="Search carriers" value={query} onChange={event => setQuery(event.target.value)} /></label><label className="field carrier-filter">Line<select value={line} onChange={event => setLine(event.target.value)}><option value="all">All lines</option><option value="personal">Personal</option><option value="commercial">Commercial</option></select></label></div><div className="carrier-grid">{filtered.length ? filtered.map(carrier => <article className="carrier-card" key={carrier.name}><div className={`carrier-monogram ${carrier.color}`}>{carrier.initials}</div><h3>{carrier.name}</h3><p>{carrier.note}</p><a href={carrier.source} target="_blank" rel="noreferrer">Carrier details</a></article>) : <p>No matching carriers.</p>}</div></>;
 }

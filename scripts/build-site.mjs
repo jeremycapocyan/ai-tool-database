@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
 
@@ -24,4 +24,5 @@ mkdirSync("dist/.openai", { recursive: true });
 writeFileSync(".site-artifacts/assets.json", JSON.stringify(assets));
 await build({ entryPoints: ["worker/index.ts"], bundle: true, platform: "browser", format: "esm", target: "es2022", outfile: "dist/server/index.js", minify: true, logLevel: "info" });
 writeFileSync("dist/.openai/hosting.json", readFileSync(".openai/hosting.json"));
+cpSync("drizzle", "dist/.openai/drizzle", { recursive: true });
 console.log(`Packaged Next.js static frontend and insurance API worker: ${Object.keys(assets).length} assets.`);

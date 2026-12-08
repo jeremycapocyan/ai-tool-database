@@ -1,56 +1,39 @@
 # Centex Coverage Copilot
 
-A Next.js App Router and TypeScript workspace for personal and commercial insurance: document review, insurance-only guidance, preliminary Centex carrier matching, and comparison of user-entered quotes.
+A branded staff workspace for personal and commercial insurance. Create a client, add a policy or renewal, and keep its quotes, supporting files, conversations, and activity together.
 
-The interface uses the supplied Centex logo, navy/blue brand colors, responsive navigation, and a conversation-first starting view. The original logo is preserved in `public/centex-logo.png`.
+## Local development
 
-## Run locally
-
-Requires Node.js 22+ and pnpm. The lockfile pins installed versions.
+Use Node.js 22.13 or later and pnpm. Run the demo with fictional clients only.
 
 ```powershell
 pnpm install
-Copy-Item .env.example .env.local
+$env:CENTEX_DEMO = '1'
 pnpm dev
 ```
 
-Open http://127.0.0.1:3000. Guided mode works without credentials. To enable conversational AI, set `OPENAI_API_KEY` in `.env.local` and restart the server. Optionally set `OPENAI_MODEL` (default: `gpt-4.1-mini`). Never expose these as `NEXT_PUBLIC_` variables. Use a vision/OCR pipeline separately for scans; this version reads searchable documents only.
+Open [the local workspace](http://127.0.0.1:3000) and choose either demo staff account. Both accounts share an ignored SQLite database and local file directory. The demo uses guided answers. The hosted workspace uses AuthKit, D1, and R2.
 
 ```powershell
 pnpm typecheck
 pnpm test
-pnpm build
-pnpm start
+pnpm build:site
 ```
 
-## What works
+## Staff workflow
 
-- Searchable PDFs (up to 50 pages), DOCX, TXT, CSV, and Markdown, up to 10 MB each and 10 files per case. Parsing happens in the browser. DOCX uses text section references, not physical page numbers. Scanned PDFs without text are rejected with an OCR message.
-- Labeled-field extraction with filename, text evidence, and page reference. Supports declarations, binders, invoices, and insured requests. Missing fields stay missing; invoices are not automatically treated as term premiums.
-- An insurance-only advisory service without an API key, with agent-style recommendations, source-linked policy findings, deductible exposure calculations, coverage concerns, and suggested next steps. With a key, a server-side OpenAI Responses integration provides broader insurance Q&A and document interpretation using the same recommendation-first review requirements. It identifies itself as an AI assistant, not a licensed human agent.
-- An 18-market Centex directory verified at https://www.centexis.com/#carriers on December 8, 2026. Conservative product-category mappings are preliminary; they do not verify live appetite, state eligibility, agency appointment, or pricing. BTIS is an intermediary. Residual markets have special eligibility conditions.
-- Comparison of actual user-entered premiums, term lengths, and fees, annualized as `(premium + term fees) * 12 / term months`. Savings appear only for quotes the user explicitly confirms as equivalent. Term differences and coverage changes still need agent review.
-- Quote reviews conditionally recommend the lowest entered comparable option, identify ties, explain when retaining the current policy as the price benchmark makes more sense, and flag explicit higher-deductible/reduced-limit/settlement-basis tradeoffs. Uploaded quotes are reviewed alongside declarations; missing terms or fees prevent a definitive savings conclusion. Multiple insureds or coverage lines must be separated before a combined switching recommendation.
-- Fictional sample documents and downloadable review worksheet. There are no invented carrier quote prices.
+- Search active or archived clients. Each client has policy and renewal records, saved conversations, and a staff-attributed activity log.
+- Attach original quotes and supporting files to a policy or renewal. Text extraction supports searchable PDF (up to 50 pages), DOCX, TXT, CSV, and Markdown files up to 10 MB. Image-only scans are saved for download and manual review. DOCX and plain-text references identify text sections.
+- Review extracted figures against their source and enter the verified premium, term length, and fees. The workspace annualizes total term cost. Savings require a current baseline and a quote that staff have confirmed as comparable after checking coverage terms.
+- Select a client for general insurance questions and a policy or renewal for document and quote review. The assistant can explain coverage, recommend follow-up questions, and suggest Centex markets based on mapped coverage categories. Final pricing and appetite depend on carrier terms. [Centex carrier directory](https://www.centexis.com/#carriers)
+- Document text is shared with OpenAI only when staff opt in within the conversation. The checkbox resets when a conversation is opened. When conversational AI is unavailable, the assistant saves a guided answer. Live answers require a valid hosted API key and available API credits.
 
-## Data and deployment
+## Private verification and rollout
 
-Documents, case details, quote entries, and conversation remain in tab memory; a refresh clears them. No database, file upload storage, localStorage, or logging of document contents is implemented. The exported worksheet contains the case details; handle it accordingly.
+1. Configure the Centex organization in WorkOS, enable invite-only AuthKit, and invite the two approved staff test accounts to that organization. Set the sign-in endpoint to `/api/auth/login` on the site origin and allow the callback `https://centex-coverage-copilot-jeremy.centex-ins-s-3492.chatgpt.site/api/auth/callback`. [WorkOS invite-only signup](https://workos.com/docs/authkit/invite-only-signup)
+2. On the existing Site set `SITE_ORIGIN` to `https://centex-coverage-copilot-jeremy.centex-ins-s-3492.chatgpt.site` without a trailing slash. Set `WORKOS_CLIENT_ID`, `WORKOS_ORGANIZATION_ID`, and `WORKOS_API_KEY` using the Site’s server-side environment settings. Keep `OPENAI_API_KEY` and the optional `OPENAI_MODEL` server-side as well.
+3. Deploy while the Site is private. The hosting manifest declares D1 as `DB` and private R2 as `CLIENT_FILES`. The release bundle includes `drizzle/0000_client_workspace.sql` under `.openai/drizzle`. Verify the migration and keep R2 public access disabled. [D1 data security](https://developers.cloudflare.com/d1/reference/data-security/) · [R2 data security](https://developers.cloudflare.com/r2/reference/data-security/)
+4. Test with both invited accounts across separate browser sessions using fictional clients. Confirm profile edits, uploads and downloads, quote comparison, saved chats, document-sharing opt-in, and the activity log. Sign out and verify that records and downloads require sign-in. Revoke a test membership and verify the same saved session loses access. Verify that mismatched client, policy, quote, file, and conversation IDs are rejected. Archive fictional test profiles before staff launch.
+5. After the hosted checks pass, make the sign-in page reachable at the existing URL without a ChatGPT login. Recheck that the sign-in page loads and that client APIs and downloads still require active Centex staff membership.
 
-In AI mode, question history and entered profile details are sent to the server and to OpenAI. Document text is included only after the user enables the sharing checkbox. The total document context is limited to 80,000 characters per request. Removing a document clears the chat; turning off sharing does not erase prior provider processing. Start a new chat to remove earlier conversational context. Requests use `store: false`; this is not a claim of zero provider retention.
-
-AI credentials and model configuration are stored as server environment values. API credits and project access must be available independently of the key. Exhausted credit errors are shown distinctly from temporary rate limits, with an explicit option to continue using local guided assistance. Adding credits to the configured project does not require rebuilding the application; refresh or retry the AI request afterward. Secret values are never committed or embedded in the browser build.
-
-For any non-loopback server deployment with an AI key, set `APP_ACCESS_PASSWORD` or deploy behind the confirmed owner-private Sites identity boundary. The password is entered in the assistant panel and retained only in memory. The API has input limits, same-origin checks, request timeouts, and an instance-local 20-request/minute rate limit. A shared public production service should replace the password with authenticated user access and use a durable rate limit. Do not expose the API key or trust client-supplied identity headers on an unprotected origin.
-
-`pnpm build` builds a standard server-backed Next.js application for a Node/Next-compatible host. `pnpm build:site` separately builds the same Next.js frontend as a static export, excludes Next route modules via the export configuration, and bundles the shared API handler and frontend assets into a Worker ES module for private Sites hosting. The Worker reads the same secret names from its runtime environment. The app has no live carrier rating integrations, OCR service, or automated policy changes. These need credentials and additional integrations.
-
-## Source notes
-
-Partner membership: https://www.centexis.com/#carriers
-
-Product categories are general screening heuristics, linked to each partner's public product site in `lib/insurance.ts`. Category matches are shown in alphabetical directory order, with no suitability score or implied price ranking. Not every product a carrier offers is mapped. A licensed agent must review policy forms, exclusions, endorsements, underwriting, and final quotes.
-
-General review background: [Texas Department of Insurance home insurance shopping guide](https://www.tdi.texas.gov/Consumer/home-insurance-shopping-guide.html) and [commercial general liability guide](https://www.tdi.texas.gov/pubs/pc/pcgenliab.html). These inform general review questions, not a determination of a particular insured's coverage. Guided mode uses explicit extracted labels and conservative rules; AI mode can interpret broader wording, subject to the same evidence and verification requirements.
-
-For production use with real insured information, configure organizational authentication, the intended retention policy, provider terms, and any needed carrier/rater access. The current application is a working review and comparison tool, not an agency management system or a binding authority.
+The D1 migration starts with an empty directory. If staff still have files open in the old browser-only workspace, upload the originals to the corresponding new client and policy.

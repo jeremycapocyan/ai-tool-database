@@ -9,5 +9,6 @@ public/pdf.worker.min.mjs
 !.env.example
 *.tsbuildinfo
 .site-artifacts/
+.client-workspace-dev/
 outputs/
 .openai/sites.local.json
