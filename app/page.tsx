@@ -16,6 +16,7 @@ export default function Home() {
   const [checking, setChecking] = useState(true);
   const [signInError, setSignInError] = useState("");
   const [demo, setDemo] = useState(false);
+  const [signInAvailable, setSignInAvailable] = useState(false);
   const [loginHref, setLoginHref] = useState("/api/auth/login");
   useEffect(() => {
     const controller = new AbortController();
@@ -26,6 +27,7 @@ export default function Home() {
       try {
         const response = await fetch("/api/session", { cache: "no-store", signal: controller.signal });
         const result = await response.json();
+        setSignInAvailable(response.ok || response.status === 401 || response.status === 403);
         if (response.ok) { setSession(result as WorkspaceSession); return; }
         setDemo(result.demo === true);
         if (params.get("sign-in") === "denied") setSignInError("This account does not have active Centex staff access.");
@@ -37,7 +39,7 @@ export default function Home() {
     void check();
     return () => controller.abort();
   }, []);
-  if (checking || !session) return <main className="staff-login-page"><section className="panel staff-login"><div className="staff-login-brand"><Image src="/centex-logo.png" alt="Centex Insurance Solutions" width={166} height={106} priority /></div><div className="staff-login-body"><span className="client-record-icon"><LockKeyhole size={22} /></span><h1>Centex staff sign-in</h1><p>Sign in with your invited Centex account to manage client profiles, policies, quotes, and documents.</p>{checking ? <p role="status">Checking staff access…</p> : <>{signInError && <p className="client-error" role="alert">{signInError}</p>}{demo ? <div className="demo-login"><p>Local demo · use fictional data only.</p><a className="button primary" href="/api/auth/login?staff=1">Sign in as Demo Staff 1</a><a className="button secondary" href="/api/auth/login?staff=2">Sign in as Demo Staff 2</a></div> : <a className="button primary full" href={loginHref}>Sign in with Centex</a>}</>}</div></section></main>;
+  if (checking || !session) return <main className="staff-login-page"><section className="panel staff-login"><div className="staff-login-brand"><Image src="/centex-logo.png" alt="Centex Insurance Solutions" width={166} height={106} priority /></div><div className="staff-login-body"><span className="client-record-icon"><LockKeyhole size={22} /></span><h1>{demo ? "Centex Client Database" : "Centex staff sign-in"}</h1>{!demo && <p>Sign in with your invited Centex account to manage client profiles, policies, quotes, and documents.</p>}{checking ? <p role="status">Checking staff access…</p> : <>{signInError && <p className="client-error" role="alert">{signInError}</p>}{signInAvailable && (demo ? <div className="demo-login"><p>Local demo · use fictional data only.</p><a className="button primary" href="/api/auth/login?staff=1">Sign in as Demo Staff 1</a><a className="button secondary" href="/api/auth/login?staff=2">Sign in as Demo Staff 2</a></div> : <a className="button primary full" href={loginHref}>Sign in with Centex</a>)}</>}</div></section></main>;
   return <Workspace session={session} signOut={() => { setSession(null); setDemo(session.demo); }} />;
 }
 

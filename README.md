@@ -8,11 +8,10 @@ Use Node.js 22.13 or later and pnpm. Run the demo with fictional clients only.
 
 ```powershell
 pnpm install
-$env:CENTEX_DEMO = '1'
 pnpm dev
 ```
 
-Open [the local workspace](http://127.0.0.1:3000) and choose either demo staff account. Both accounts share an ignored SQLite database and local file directory. The hosted workspace uses AuthKit, D1, and R2.
+Open [the local workspace](http://127.0.0.1:3000) and choose either demo staff account. Both accounts share an ignored SQLite database and local file directory. The `dev` and `start` scripts enable demo mode on this computer only. To run an optimized local build, use `pnpm build` followed by `pnpm start`. The hosted workspace uses AuthKit, D1, and R2.
 
 ```powershell
 pnpm typecheck

@@ -6,7 +6,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function handle(request: Request) {
-  if (process.env.NODE_ENV !== "development" || process.env.CENTEX_DEMO !== "1") return json({ error: "The workspace API requires Sites hosting or local demo mode." }, 503);
+  const localPreview = process.env.CENTEX_LOCAL_PREVIEW === "1" || process.env.NODE_ENV === "development" && process.env.CENTEX_DEMO === "1";
+  if (!localPreview) return json({ error: "From the project folder, run node scripts/run-local.mjs dev and reload this page." }, 503);
   const url = new URL(request.url);
   const host = request.headers.get("host") || url.host;
   // The demo server binds to loopback. Use the browser Host only for these local URLs.

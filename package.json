@@ -4,10 +4,10 @@
   "private": true,
   "scripts": {
     "postinstall": "node scripts/prepare.mjs",
-    "dev": "next dev --hostname 127.0.0.1",
+    "dev": "node scripts/run-local.mjs dev",
     "build": "node scripts/prepare.mjs && next build",
     "build:site": "node scripts/build-site.mjs",
-    "start": "next start --hostname 127.0.0.1",
+    "start": "node scripts/run-local.mjs start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts"
   },
