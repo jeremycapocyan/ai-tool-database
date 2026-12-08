@@ -113,3 +113,13 @@ test("API credit exhaustion is distinguished from transient rate limiting", asyn
     assert.doesNotMatch(body.error, /try again shortly/i);
   } finally { globalThis.fetch = originalFetch; }
 });
+test("same-site origin checks allow Next.js loopback URL normalization", async () => {
+  const response = await chatResponse(new Request("http://localhost:3000/api/chat", { method: "POST", headers: { "Content-Type": "application/json", Host: "127.0.0.1:3000", Origin: "http://127.0.0.1:3000" }, body: JSON.stringify({ message: "Explain insurance deductibles" }) }), {});
+  assert.equal(response.status, 200);
+  assert.match((await response.json()).reply, /deductible/);
+});
+test("an external host does not gain loopback AI access from an internal localhost URL", async () => {
+  const response = await chatResponse(new Request("http://localhost:3000/api/chat", { method: "POST", headers: { "Content-Type": "application/json", Host: "external.example", Origin: "https://external.example" }, body: JSON.stringify({ message: "Explain insurance deductibles" }) }), { apiKey: "test-key-never-sent" });
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /access password/);
+});

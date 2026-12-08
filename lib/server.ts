@@ -6,12 +6,22 @@ const buckets = new Map<string, { count: number; reset: number }>();
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 export function statusResponse(config: ServerConfig) { return json({ mode: config.apiKey ? "ai" : "guided", passwordRequired: !!config.password }); }
 export async function chatResponse(request: Request, config: ServerConfig): Promise<Response> {
+  const requestUrl = new URL(request.url);
+  const requestHost = (request.headers.get("host") || requestUrl.host).toLowerCase();
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) return json({ error: "Cross-origin requests are not allowed." }, 403);
+  if (origin) {
+    let originUrl: URL;
+    try { originUrl = new URL(origin); } catch { return json({ error: "Cross-origin requests are not allowed." }, 403); }
+    // Next.js may normalize its internal request URL to localhost. The actual
+    // Host header still identifies the same-origin browser destination.
+    if (!["http:", "https:"].includes(originUrl.protocol) || originUrl.origin !== requestUrl.origin && originUrl.host.toLowerCase() !== requestHost) return json({ error: "Cross-origin requests are not allowed." }, 403);
+  }
   const declared = Number(request.headers.get("content-length") || 0);
   if (declared > 220000) return json({ error: "This request is too large. Use fewer documents." }, 413);
   if (config.password && request.headers.get("authorization") !== `Bearer ${config.password}`) return json({ error: "Enter the workspace access password to use the AI service." }, 401);
-  const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname);
+  let destinationHost: string;
+  try { destinationHost = new URL(`${requestUrl.protocol}//${requestHost}`).hostname; } catch { return json({ error: "Invalid request host." }, 400); }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(destinationHost);
   if (config.apiKey && !local && !config.password && !(config.sitesPrivate && request.headers.get("oai-authenticated-user-id"))) return json({ error: "AI access needs an access password or authenticated private workspace. Ask the administrator to configure access." }, 403);
   const now = Date.now();
   for (const [key, value] of buckets) if (value.reset < now) buckets.delete(key);
