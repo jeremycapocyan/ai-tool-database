@@ -101,3 +101,15 @@ test("AI integration sends the recommendation-first review instructions and actu
     assert.equal(payload?.store, false);
   } finally { globalThis.fetch = originalFetch; }
 });
+test("API credit exhaustion is distinguished from transient rate limiting", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ error: { code: "credit_balance_exhausted", type: "insufficient_quota" } }, { status: 429 });
+  try {
+    const response = await chatResponse(new Request("http://localhost/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "Explain insurance deductibles" }) }), { apiKey: "test-key-never-sent" });
+    assert.equal(response.status, 402);
+    const body = await response.json();
+    assert.equal(body.code, "credits_required");
+    assert.match(body.error, /administrator needs to add credits/);
+    assert.doesNotMatch(body.error, /try again shortly/i);
+  } finally { globalThis.fetch = originalFetch; }
+});

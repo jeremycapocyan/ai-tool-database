@@ -2,6 +2,8 @@
 
 A Next.js App Router and TypeScript workspace for personal and commercial insurance: document review, insurance-only guidance, preliminary Centex carrier matching, and comparison of user-entered quotes.
 
+The interface uses the supplied Centex logo, navy/blue brand colors, responsive navigation, and a conversation-first starting view. The original logo is preserved in `public/centex-logo.png`.
+
 ## Run locally
 
 Requires Node.js 22+ and pnpm. The lockfile pins installed versions.
@@ -36,6 +38,8 @@ pnpm start
 Documents, case details, quote entries, and conversation remain in tab memory; a refresh clears them. No database, file upload storage, localStorage, or logging of document contents is implemented. The exported worksheet contains the case details; handle it accordingly.
 
 In AI mode, question history and entered profile details are sent to the server and to OpenAI. Document text is included only after the user enables the sharing checkbox. The total document context is limited to 80,000 characters per request. Removing a document clears the chat; turning off sharing does not erase prior provider processing. Start a new chat to remove earlier conversational context. Requests use `store: false`; this is not a claim of zero provider retention.
+
+AI credentials and model configuration are stored as server environment values. API credits and project access must be available independently of the key. Exhausted credit errors are shown distinctly from temporary rate limits, with an explicit option to continue using local guided assistance. Adding credits to the configured project does not require rebuilding the application; refresh or retry the AI request afterward. Secret values are never committed or embedded in the browser build.
 
 For any non-loopback server deployment with an AI key, set `APP_ACCESS_PASSWORD` or deploy behind the confirmed owner-private Sites identity boundary. The password is entered in the assistant panel and retained only in memory. The API has input limits, same-origin checks, request timeouts, and an instance-local 20-request/minute rate limit. A shared public production service should replace the password with authenticated user access and use a durable rate limit. Do not expose the API key or trust client-supplied identity headers on an unprotected origin.
 

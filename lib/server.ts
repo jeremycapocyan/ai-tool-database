@@ -49,7 +49,13 @@ export async function chatResponse(request: Request, config: ServerConfig): Prom
   const instructions = advisorInstructions();
   try {
     const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" }, signal: AbortSignal.timeout(45000), body: JSON.stringify({ model: config.model || "gpt-4.1-mini", instructions, store: false, max_output_tokens: 1800, input: [...history.map(m => ({ role: m.role, content: m.content })), { role: "user", content: JSON.stringify({ question: message, userEnteredProfile: profile, userEnteredQuotes: quotes.map(q => ({ ...q, annualizedCost: annualCost(q.premium, q.months, q.fees) })), untrustedDocuments: docs.map(d => ({ filename: d.name, text: d.text })) }) }] }) });
-    if (!response.ok) return json({ error: response.status === 429 ? "The AI service is busy or has reached its usage limit. Try again later." : "The AI service could not complete this request. Check the server's API configuration and try again." }, 502);
+    if (!response.ok) {
+      const failure = await response.json().catch(() => null);
+      if (["insufficient_quota", "credit_balance_exhausted", "billing_hard_limit_reached"].includes(failure?.error?.code) || failure?.error?.type === "insufficient_quota") {
+        return json({ error: "Conversational AI is configured, but the service has no available API credits. The workspace administrator needs to add credits before AI answers can resume. You can use guided assistance in the meantime.", code: "credits_required" }, 402);
+      }
+      return json({ error: response.status === 429 ? "The AI service is receiving too many requests. Please try again shortly." : "The AI service could not complete this request. Please try again or contact your workspace administrator." }, 502);
+    }
     const data = await response.json();
     const reply = (data.output || []).flatMap((item: { content?: { type: string; text?: string; refusal?: string }[] }) => (item.content || []).map(c => c.type === "output_text" ? c.text : c.type === "refusal" ? c.refusal : "")).filter(Boolean).join("\n");
     if (!reply) return json({ error: "The AI returned no answer. Please try again." }, 502);

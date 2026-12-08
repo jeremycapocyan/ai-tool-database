@@ -6,7 +6,7 @@ import { build } from "esbuild";
 execFileSync(process.execPath, ["scripts/prepare.mjs"], { stdio: "inherit" });
 execFileSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], { stdio: "inherit", env: { ...process.env, SITES_EXPORT: "1" } });
 const assets = {};
-const mime = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".mjs": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".txt": "text/plain; charset=utf-8", ".woff2": "font/woff2", ".ico": "image/x-icon" };
+const mime = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".mjs": "application/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".json": "application/json", ".txt": "text/plain; charset=utf-8", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 function walk(directory) {
   for (const item of readdirSync(directory, { withFileTypes: true })) {
     const full = path.join(directory, item.name);
