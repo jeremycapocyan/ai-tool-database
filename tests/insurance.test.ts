@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { annualCost, carriers, classifyDocument, emptyProfile, extractFields, guidedReply, inScope, matchCarriers, sampleDocs, savings } from "../lib/insurance";
+import { annualCost, carriers, classifyDocument, emptyProfile, extractFields, matchCarriers, sampleDocs, savings } from "../lib/insurance";
+import { guidedReply, inScope } from "../lib/advisor";
 import { chatResponse } from "../lib/server";
 
 test("prices are normalized including term fees; invalid inputs are rejected", () => {

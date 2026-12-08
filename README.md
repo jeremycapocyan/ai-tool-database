@@ -25,9 +25,10 @@ pnpm start
 
 - Searchable PDFs (up to 50 pages), DOCX, TXT, CSV, and Markdown, up to 10 MB each and 10 files per case. Parsing happens in the browser. DOCX uses text section references, not physical page numbers. Scanned PDFs without text are rejected with an OCR message.
 - Labeled-field extraction with filename, text evidence, and page reference. Supports declarations, binders, invoices, and insured requests. Missing fields stay missing; invoices are not automatically treated as term premiums.
-- An insurance-only guided knowledge service without an API key. With a key, a server-side OpenAI Responses integration provides broader insurance Q&A and document interpretation. Instructions treat documents as untrusted input and prohibit invented quotes and coverage confirmations.
+- An insurance-only advisory service without an API key, with agent-style recommendations, source-linked policy findings, deductible exposure calculations, coverage concerns, and suggested next steps. With a key, a server-side OpenAI Responses integration provides broader insurance Q&A and document interpretation using the same recommendation-first review requirements. It identifies itself as an AI assistant, not a licensed human agent.
 - An 18-market Centex directory verified at https://www.centexis.com/#carriers on December 8, 2026. Conservative product-category mappings are preliminary; they do not verify live appetite, state eligibility, agency appointment, or pricing. BTIS is an intermediary. Residual markets have special eligibility conditions.
 - Comparison of actual user-entered premiums, term lengths, and fees, annualized as `(premium + term fees) * 12 / term months`. Savings appear only for quotes the user explicitly confirms as equivalent. Term differences and coverage changes still need agent review.
+- Quote reviews conditionally recommend the lowest entered comparable option, identify ties, explain when retaining the current policy as the price benchmark makes more sense, and flag explicit higher-deductible/reduced-limit/settlement-basis tradeoffs. Uploaded quotes are reviewed alongside declarations; missing terms or fees prevent a definitive savings conclusion. Multiple insureds or coverage lines must be separated before a combined switching recommendation.
 - Fictional sample documents and downloadable review worksheet. There are no invented carrier quote prices.
 
 ## Data and deployment
@@ -45,5 +46,7 @@ For any non-loopback server deployment with an AI key, set `APP_ACCESS_PASSWORD`
 Partner membership: https://www.centexis.com/#carriers
 
 Product categories are general screening heuristics, linked to each partner's public product site in `lib/insurance.ts`. Category matches are shown in alphabetical directory order, with no suitability score or implied price ranking. Not every product a carrier offers is mapped. A licensed agent must review policy forms, exclusions, endorsements, underwriting, and final quotes.
+
+General review background: [Texas Department of Insurance home insurance shopping guide](https://www.tdi.texas.gov/Consumer/home-insurance-shopping-guide.html) and [commercial general liability guide](https://www.tdi.texas.gov/pubs/pc/pcgenliab.html). These inform general review questions, not a determination of a particular insured's coverage. Guided mode uses explicit extracted labels and conservative rules; AI mode can interpret broader wording, subject to the same evidence and verification requirements.
 
 For production use with real insured information, configure organizational authentication, the intended retention policy, provider terms, and any needed carrier/rater access. The current application is a working review and comparison tool, not an agency management system or a binding authority.
